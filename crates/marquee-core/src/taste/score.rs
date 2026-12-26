@@ -216,8 +216,6 @@ pub fn score_all(db: &Db) -> Result<usize> {
     let evidence = build_evidence(db, &settings)?;
     let affinity = profile::affinities(db, &settings)?;
     let blocked: HashSet<&str> = profile.blocked.iter().map(String::as_str).collect();
-    // When local embeddings exist (Ollama), they refine the tag-based score.
-    let embed_bonus = crate::ai::embedding_bonus(db, &affinity).unwrap_or_default();
     let today = today();
     let now_ts = now();
 
@@ -287,9 +285,6 @@ pub fn score_all(db: &Db) -> Result<usize> {
             let r = profile.reference;
             if let Some(b) = similar_boost.get(id) {
                 score += 0.12 * r * b;
-            }
-            if let Some(z) = embed_bonus.get(id) {
-                score += 0.12 * r * z;
             }
             // New and about-to-release titles get a nudge, scaled by how anticipated they are.
             if let Some(d) = date {

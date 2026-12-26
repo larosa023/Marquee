@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /** Starts the app with the fake engine in a given state. */
-async function open(page: Page, state: { onboarded?: boolean; hasTaste?: boolean } = {}, route = '#/home') {
+async function open(page: Page, state: { onboarded?: boolean; hasTaste?: boolean; big?: number } = {}, route = '#/home') {
   await page.addInitScript(
     (s) => {
       (window as unknown as { __MOCK_STATE__: unknown }).__MOCK_STATE__ = s;
@@ -95,4 +95,51 @@ test('the command palette jumps between screens', async ({ page }) => {
   await palette.getByRole('combobox').fill('calendar');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Release Calendar', level: 1 })).toBeVisible();
+});
+
+test('long pages: keyboard paging from the sidebar, back to top, and Back returns to the same place', async ({ page }) => {
+  await open(page, { big: 400 }, '#/movies');
+  const main = page.locator('#main');
+  const top = () => main.evaluate((el) => el.scrollTop);
+  await expect(page.getByRole('heading', { name: 'Movies', level: 1 })).toBeVisible();
+
+  // Focus sits on the sidebar after clicking it; Page Down still scrolls the page.
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'Movies', exact: true }).focus();
+  await page.keyboard.press('PageDown');
+  await expect.poll(top).toBeGreaterThan(300);
+
+  // More titles load on their own near the end of the grid.
+  const before = await page.locator('[data-card]').count();
+  await main.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+  await expect.poll(() => page.locator('[data-card]').count()).toBeGreaterThan(before);
+
+  // Back returns to where the page was.
+  await main.evaluate((el) => el.scrollTo({ top: 2400 }));
+  await page.waitForTimeout(200);
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('button', { name: 'TV', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'TV', level: 1 })).toBeVisible();
+  await expect.poll(top).toBe(0);
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Movies', level: 1 })).toBeVisible();
+  await expect.poll(top).toBeGreaterThan(2300);
+
+  // And the floating button takes you back up.
+  await page.getByRole('button', { name: 'Back to top' }).click();
+  await expect.poll(top).toBe(0);
+});
+
+test('discover: browse a mood, then open a person from a title page', async ({ page }) => {
+  await open(page, {}, '#/discover');
+  await expect(page.getByRole('listbox', { name: 'Top picks' })).toBeVisible();
+  await page
+    .getByRole('region', { name: 'Browse by mood' })
+    .getByRole('button', { name: /cozy vibes/ })
+    .click();
+  await expect(page.getByRole('heading', { name: 'cozy vibes', level: 1 })).toBeVisible();
+
+  await page.locator('[data-card] button').first().click();
+  const detail = page.getByRole('dialog');
+  await detail.getByRole('button', { name: 'Test Director' }).click();
+  await expect(page.getByRole('heading', { name: 'Test Director', level: 1 })).toBeVisible();
+  await expect(page.getByText(/You rate them 4.5★ on average/)).toBeVisible();
 });

@@ -193,6 +193,18 @@ html[data-backdrop='none'] .glass {
   box-shadow: 0 8px 24px rgb(0 0 0 / calc(var(--shadow) * 0.45));
 }
 
+/* While the page is moving, cards ignore the pointer: posters sliding under a still mouse would
+   each start a hover lift and glow, which was most of the stutter on long grids. */
+html[data-scrolling] #main [data-card],
+html[data-scrolling] #main .hover-lift {
+  pointer-events: none;
+}
+/* Scrollers inside overlays keep their scrolling to themselves. */
+[role='dialog'] .overflow-y-auto,
+[role='dialog'] .overflow-auto {
+  overscroll-behavior: contain;
+}
+
 /* Skeleton shimmer: the only loading indicator. No spinners. */
 @keyframes shimmer {
   from {

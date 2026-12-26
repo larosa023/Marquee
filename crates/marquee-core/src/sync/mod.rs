@@ -671,11 +671,6 @@ pub async fn run(ctx: &Ctx, only: Option<&str>) -> Result<SyncReport> {
             report.scored = rescore(ctx)?;
         }
         warm_top(ctx).await;
-        if let Ok(n) = crate::ai::embed_missing(ctx, 300).await {
-            if n > 0 {
-                report.scored = rescore(ctx)?;
-            }
-        }
         // IMDb's episode ratings (the data SeriesGraph charts), about once a week.
         if catalog::imdb::is_due(ctx) {
             progress(ctx, "Updating IMDb episode ratings", 0.92);

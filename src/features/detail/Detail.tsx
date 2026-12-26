@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion, useScroll, useTransform } from 'framer-motion';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, errorMessage, openUrl } from '@/lib/api';
+import { discoverPath, personFeature } from '@/lib/discover';
 import { countdown, doneVerb, longDate, price, releaseLabel, runtimeLabel } from '@/lib/format';
 import { accentFrom, img, onAccent } from '@/lib/img';
 import type { Card, Media } from '@/lib/types';
@@ -11,6 +12,7 @@ import { EMPTY, useApp } from '@/state/app';
 import { useAddTo, useDismiss, useDone, useFollow, useMoreLike, useRate } from '@/ui/actions';
 import { Art, MatchRing, TypeBadge } from '@/ui/Card';
 import { useCardMenu } from '@/ui/CardMenu';
+import { HScroll } from '@/ui/HScroll';
 import { Icon } from '@/ui/icons';
 import { MenuButton, Modal, type MenuItem } from '@/ui/overlays';
 import { Badge, Button, ErrorState, IconButton, Input, Skeleton, cx } from '@/ui/primitives';
@@ -218,6 +220,21 @@ function MusicLinks({ where, tracks }: { where: Record<string, any>; tracks: any
   );
 }
 
+/** Leaves the title page for a Discover page (a mood or a person). */
+function openDiscover(feature: string) {
+  useApp.getState().navigate(discoverPath(feature));
+}
+
+/** A name that opens that person's page in Discover: everything of theirs Marquee knows. */
+function PersonLink({ name, className }: { name: string; className?: string }) {
+  if (!name) return null;
+  return (
+    <button type="button" onClick={() => openDiscover(personFeature(name))} title={`More from ${name}`} className={cx('text-left underline-offset-4 transition-colors hover:text-accent hover:underline', className)}>
+      {name}
+    </button>
+  );
+}
+
 function People({ data }: { data: Record<string, any> }) {
   const cast: any[] = data.cast ?? [];
   const crew = (data.creators ?? []).filter((c: any) => c.role !== 'cast');
@@ -229,21 +246,21 @@ function People({ data }: { data: Record<string, any> }) {
           {crew.slice(0, 10).map((c: any, i: number) => (
             <li key={`${c.name}-${c.role}-${i}`}>
               <div className="text-[12px] text-faint">{roleName[c.role] ?? c.role}</div>
-              <div className="font-medium">{c.name}</div>
+              <PersonLink name={c.name} className="font-medium" />
             </li>
           ))}
         </ul>
       )}
       {cast.length > 0 && (
-        <ul className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
+        <HScroll as="ul" label="Cast" className="flex gap-3 pb-1">
           {cast.map((p) => (
             <li key={p.id ?? p.name} className="w-24 shrink-0 text-center">
               {p.photo ? <img src={img(p.photo)} alt="" className="mx-auto h-24 w-24 rounded-full object-cover" loading="lazy" /> : <div className="mx-auto grid h-24 w-24 place-items-center rounded-full bg-surface text-2xl font-semibold text-faint">{String(p.name ?? '?')[0]}</div>}
-              <div className="mt-2 truncate text-[13px] font-medium">{p.name}</div>
+              <PersonLink name={p.name} className="mt-2 block w-full truncate text-[13px] font-medium" />
               <div className="truncate text-[12px] text-faint">{p.character}</div>
             </li>
           ))}
-        </ul>
+        </HScroll>
       )}
     </>
   );
@@ -320,8 +337,6 @@ export default function Detail({ id }: { id: number }) {
     staleTime: 3_600_000,
     retry: false,
   });
-  const aiOn = useApp((s) => s.boot?.settings['ai']?.enabled !== false);
-  const blurb = useQuery({ queryKey: ['blurb', id], queryFn: () => api<{ blurb: string | null }>('item.blurb', { id }), enabled: !!data && aiOn && data.why.length > 0, staleTime: Infinity, retry: false });
 
   const card = data?.card ?? seed;
   const poster = data?.item.poster ?? seed?.poster ?? null;
@@ -536,17 +551,12 @@ export default function Detail({ id }: { id: number }) {
                 ) : (
                   <p className="text-subtext">{data.match_pct != null && data.match_pct < 50 ? 'This one is outside what you usually go for.' : 'Rate a few things and Marquee will explain its picks.'}</p>
                 )}
-                {blurb.data?.blurb && (
-                  <p className="mt-3 border-t border-white/10 pt-3 text-[14px] leading-relaxed text-text">
-                    {blurb.data.blurb} <span className="text-[11px] text-faint">· written on this PC by your local model</span>
-                  </p>
-                )}
                 {data.moods.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     {data.moods.slice(0, 8).map((m) => (
-                      <span key={m.feature} className="rounded-full bg-black/25 px-2.5 py-0.5 text-[12px] text-subtext">
+                      <button key={m.feature} type="button" title={`Browse ${m.label}`} onClick={() => openDiscover(m.feature)} className="rounded-full bg-black/25 px-2.5 py-0.5 text-[12px] text-subtext transition-colors hover:bg-black/40 hover:text-text">
                         {m.label}
-                      </span>
+                      </button>
                     ))}
                   </div>
                 )}
@@ -620,7 +630,7 @@ export default function Detail({ id }: { id: number }) {
                   hint={episodes.data?.average ? `Average episode ${episodes.data.average}/10 · ratings from ${episodes.data.source}${episodes.data.imdb ? ` · show ${episodes.data.imdb.rating.toFixed(1)}/10 on IMDb from ${episodes.data.imdb.votes.toLocaleString()} votes` : ''}` : undefined}
                 >
                   {Array.isArray(d.seasons) && d.seasons.length > 0 && (
-                    <ul className="no-scrollbar mb-5 flex gap-3 overflow-x-auto pb-1">
+                    <HScroll as="ul" label="Seasons" className="mb-5 flex gap-3 pb-1">
                       {d.seasons.map((s: any) => (
                         <li key={s.number} className="hairline flex w-56 shrink-0 gap-3 rounded-control bg-surface p-2">
                           {s.poster ? (
@@ -637,7 +647,7 @@ export default function Detail({ id }: { id: number }) {
                           </span>
                         </li>
                       ))}
-                    </ul>
+                    </HScroll>
                   )}
                   {episodes.isPending && episodes.fetchStatus !== 'idle' ? (
                     <Skeleton className="h-40 w-full max-w-3xl rounded-card!" />
@@ -684,13 +694,13 @@ export default function Detail({ id }: { id: number }) {
 
               {Array.isArray(d.gallery) && d.gallery.length > 0 && (
                 <Section title="Gallery">
-                  <ul className="no-scrollbar flex gap-3 overflow-x-auto pb-1">
+                  <HScroll as="ul" label="Gallery" className="flex gap-3 pb-1">
                     {d.gallery.map((g: string) => (
                       <li key={g} className="shrink-0">
                         <img src={img(g)} alt="" className="h-48 rounded-control object-cover" loading="lazy" />
                       </li>
                     ))}
-                  </ul>
+                  </HScroll>
                 </Section>
               )}
             </>

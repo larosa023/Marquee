@@ -10,6 +10,7 @@ import type { CalendarEntry } from '@/lib/types';
 import { useApp, useSetting } from '@/state/app';
 import { MatchRing } from '@/ui/Card';
 import { Icon, mediaIcon } from '@/ui/icons';
+import { DateFlip } from '@/ui/anim';
 import { Button, EmptyState, ErrorState, IconButton, OfflineBanner, PageHeader, Segmented, Skeleton, Toggle, cx } from '@/ui/primitives';
 import { Modal } from '@/ui/overlays';
 
@@ -168,7 +169,7 @@ function Agenda({ entries }: { entries: CalendarEntry[] }) {
     <div className="mx-auto max-w-3xl space-y-6 px-(--pad)">
       {groups.map(([day, list]) => (
         <section key={day} aria-label={longDate(day)}>
-          <h2 className="tnum sticky top-0 z-10 mb-2 flex items-baseline gap-2 bg-bg/90 py-1.5 font-semibold backdrop-blur">
+          <h2 className="tnum sticky top-0 z-10 mb-2 flex items-baseline gap-2 bg-bg/95 py-1.5 font-semibold">
             {longDate(day)}
             {day === today && <span className="rounded bg-accent px-1.5 py-0.5 text-[11px] font-bold text-on-accent">Today</span>}
             <span className="text-[12px] font-normal text-faint">{Math.round((new Date(`${day}T00:00`).getTime() - new Date(`${today}T00:00`).getTime()) / DAY) > 1 ? `in ${Math.round((new Date(`${day}T00:00`).getTime() - new Date(`${today}T00:00`).getTime()) / DAY)} days` : ''}</span>
@@ -254,7 +255,8 @@ export default function Calendar() {
         <Button size="sm" onClick={() => setAnchor(new Date())}>
           Today
         </Button>
-        <h2 className="tnum ml-2 text-lg font-semibold" aria-live="polite">
+        <DateFlip className="ml-2" day={anchor.getDate()} month={anchor.toLocaleDateString(undefined, { month: 'short' })} />
+        <h2 className="tnum ml-1 text-lg font-semibold" aria-live="polite">
           {heading}
         </h2>
         <div className="flex-1" />

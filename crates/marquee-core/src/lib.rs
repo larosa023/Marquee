@@ -2,7 +2,6 @@
 //! the taste engine, sync, notifications and data handling. It has no Tauri or Windows code,
 //! so it builds and tests on any platform.
 
-pub mod ai;
 pub mod api;
 pub mod backlog;
 pub mod backup;
@@ -10,6 +9,7 @@ pub mod builder;
 pub mod catalog;
 pub mod ctx;
 pub mod db;
+pub mod discover;
 pub mod error;
 pub mod export;
 pub mod feeds;

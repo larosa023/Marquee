@@ -38,6 +38,8 @@ interface MockOptions {
   onboarded?: boolean;
   hasTaste?: boolean;
   offline?: boolean;
+  /** Adds this many extra made-up titles, for testing long pages and scrolling. */
+  big?: number;
 }
 
 export function createBackend(options: MockOptions = (globalThis as any).__MOCK_STATE__ ?? {}) {
@@ -87,6 +89,8 @@ export function createBackend(options: MockOptions = (globalThis as any).__MOCK_
     mk('tv', 'Northlight', 30),
     mk('tv', 'Starlit Blade', 6, { meta: { anime: true, network: 'MAPPA' } }),
   ];
+  const kinds: Media[] = ['movie', 'tv', 'game', 'album'];
+  for (let i = 0; i < (options.big ?? 0); i++) catalog.push(mk(kinds[i % 4], `Fixture Title ${i + 1}`, (i % 120) - 60, { match_pct: 40 + (i % 55) }));
   const byId = (id: number) => catalog.find((c) => c.id === id);
 
   const settings: Record<string, any> = { onboarded: options.onboarded ?? true, region: 'US' };
@@ -172,15 +176,62 @@ export function createBackend(options: MockOptions = (globalThis as any).__MOCK_
       case 'for_you': {
         const media: string[] | undefined = p.filters?.media;
         const cards = visible().filter((c) => !media?.length || media.includes(c.media));
-        return { cards, next: null, total: cards.length };
+        const at = p.offset ?? 0;
+        const size = p.limit ?? 40;
+        return { cards: cards.slice(at, at + size), next: at + size < cards.length ? at + size : null, total: cards.length };
       }
-      case 'hub':
+      case 'hub': {
+        const all = visible().filter((c) => (p.media === 'anime' ? !!c.meta?.anime && (!p.filters?.media?.length || p.filters.media.includes(c.media)) : c.media === p.media && !(p.media === 'tv' && c.meta?.anime)));
+        const at = p.offset ?? 0;
+        const size = p.limit ?? 60;
         return {
-          cards: visible().filter((c) => (p.media === 'anime' ? !!c.meta?.anime && (!p.filters?.media?.length || p.filters.media.includes(c.media)) : c.media === p.media && !(p.media === 'tv' && c.meta?.anime))),
-          next: null,
+          cards: all.slice(at, at + size),
+          next: at + size < all.length ? at + size : null,
           genres: [{ id: 'Science Fiction', count: 3 }],
           platforms: p.media === 'game' ? ['PC'] : [],
         };
+      }
+      case 'discover': {
+        const cards = visible();
+        const mood = (feature: string, label: string) => ({ feature, label, count: cards.length, liked: feature === 't:cozy', covers: cards.slice(0, 3).map((c) => ({ id: c.id, poster: c.poster, media: c.media, title: c.title })) });
+        return {
+          personal: hasTaste,
+          shelf: cards.filter((c) => !c.done).slice(0, 9),
+          moods: [mood('t:cozy', 'cozy vibes'), mood('t:melancholic', 'melancholy'), mood('t:space', 'space'), mood('t:mystery', 'mysteries')],
+          because: hasTaste ? [{ seed: cards[0], cards: cards.slice(1, 9) }] : [],
+          people: hasTaste ? [{ feature: 'c:test-director', name: 'Test Director', role: 'director', photo: null, poster: cards[0]?.poster ?? null, total: 4, unseen: 3, weight: 1 }] : [],
+          gems: hasTaste ? cards.slice(2, 10) : [],
+          different: hasTaste ? cards.slice(4, 12) : [],
+          archive: [],
+        };
+      }
+      case 'discover.moods':
+        return [];
+      case 'discover.browse': {
+        const media: string[] | undefined = p.filters?.media;
+        const all = visible().filter((c) => !media?.length || media.includes(c.media));
+        const at = p.offset ?? 0;
+        const size = p.limit ?? 60;
+        const person = String(p.feature).startsWith('c:');
+        const by: Record<string, number> = {};
+        for (const c of visible()) by[c.media] = (by[c.media] ?? 0) + 1;
+        return {
+          feature: p.feature,
+          cards: all.slice(at, at + size),
+          next: at + size < all.length ? at + size : null,
+          label: person ? 'Test Director' : 'cozy vibes',
+          role: person ? 'director' : undefined,
+          photo: person ? null : undefined,
+          total: person ? visible().length : undefined,
+          by_media: by,
+          seen: 2,
+          rated: 1,
+          average: 4.5,
+          weight: 0.8,
+          mode: null,
+          related: person ? undefined : [{ feature: 't:melancholic', label: 'melancholy' }],
+        };
+      }
       case 'tracked_shows':
         return [];
       case 'calendar':
@@ -338,8 +389,6 @@ export function createBackend(options: MockOptions = (globalThis as any).__MOCK_
           imdb: { rating: 8.4, votes: 52000, url: 'https://www.imdb.com/title/tt0000001/' },
           attribution: 'Information courtesy of IMDb (https://www.imdb.com). Used with permission.',
         };
-      case 'item.blurb':
-        return { blurb: null };
       case 'search.local': {
         const q = String(p.query).toLowerCase();
         return { cards: catalog.filter((c) => c.saved && c.title.toLowerCase().includes(q)), lists: lists.filter((l) => l.info.name.toLowerCase().includes(q)).map((l) => ({ id: l.info.id, name: l.info.name })) };
@@ -349,7 +398,7 @@ export function createBackend(options: MockOptions = (globalThis as any).__MOCK_
         return { cards: catalog.filter((c) => c.title.toLowerCase().includes(q) && (!p.media || c.media === p.media)), offline: false };
       }
       case 'vibe':
-        return { cards: catalog.slice(0, 4), engine: 'tags', understood: ['cozy'], media: [], like: [] };
+        return { cards: catalog.slice(0, 4), understood: ['cozy'], media: [], like: [] };
       case 'add': {
         const card = byId(p.id)!;
         const target = String(p.target);
@@ -470,7 +519,14 @@ export function createBackend(options: MockOptions = (globalThis as any).__MOCK_
             game: { genres: [{ feature: 'g:adventure', label: 'Adventure', weight: 1 }], themes: [{ feature: 't:space', label: 'Space', weight: 0.8 }] },
             album: { genres: [], themes: [] },
           },
-          dna: [{ feature: 't:space', label: 'Space', weight: 1, support: 4, media: { movie: 0.5, tv: 0, game: 0.5, album: 0 }, spans: 2 }],
+          dna: [
+            { feature: 't:space', label: 'Space', weight: 1, support: 4, media: { movie: 0.5, tv: 0, game: 0.5, album: 0 }, spans: 2 },
+            { feature: 't:melancholic', label: 'melancholy', weight: 0.8, support: 3, media: { movie: 0.3, tv: 0.2, game: 0.1, album: 0.4 }, spans: 4 },
+            { feature: 't:cozy', label: 'cozy vibes', weight: 0.7, support: 3, media: { movie: 0.1, tv: 0.2, game: 0.7, album: 0 }, spans: 3 },
+            { feature: 't:mystery', label: 'mysteries', weight: 0.6, support: 2, media: { movie: 0.4, tv: 0.6, game: 0, album: 0 }, spans: 2 },
+            { feature: 't:dreamy', label: 'dreamy moods', weight: 0.5, support: 2, media: { movie: 0, tv: 0, game: 0.2, album: 0.8 }, spans: 2 },
+            { feature: 't:epic', label: 'epic scale', weight: 0.45, support: 2, media: { movie: 0.5, tv: 0, game: 0.5, album: 0 }, spans: 2 },
+          ],
           creators: [{ feature: 'c:test-director', label: 'Test Director', role: 'director', weight: 1 }],
           decades: [{ decade: '2010s', media: { movie: 2, game: 1 }, total: 3 }],
           adventurous: 42,
@@ -589,8 +645,6 @@ export function createBackend(options: MockOptions = (globalThis as any).__MOCK_
           { id: 8, name: 'Test+', logo: null },
           { id: 9, name: 'Fixtureflix', logo: null },
         ];
-      case 'ai.status':
-        return { enabled: true, running: false, endpoint: 'http://localhost:11434', models: [], chat_model: null, embed_model: null, error: null };
       case 'storage':
         return { images_bytes: 52_000_000, images: 310, image_cap_bytes: 1_073_741_824, database_bytes: 4_200_000, cached_responses: 88, backups_bytes: 0, imdb_bytes: 0, imdb_updated_at: null, data_dir: 'C:\\Users\\test\\AppData\\Roaming\\Marquee' };
       case 'cache.clear':

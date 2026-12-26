@@ -43,7 +43,7 @@ export function MatchRing({ pct, size = 38, stroke = 3.5, label = true }: { pct:
 
 export function TypeBadge({ card }: { card: Pick<CardData, 'media' | 'meta'> }) {
   return (
-    <span className="inline-flex h-5.5 items-center gap-1 rounded-md bg-black/60 px-1.5 text-[11px] font-semibold uppercase tracking-wide text-white backdrop-blur-sm">
+    <span className="inline-flex h-5.5 items-center gap-1 rounded-md bg-black/70 px-1.5 text-[11px] font-semibold uppercase tracking-wide text-white">
       <Icon name={card.meta?.anime === true ? 'anime' : mediaIcon[card.media]} size={12} />
       {typeBadge(card)}
     </span>
@@ -88,7 +88,10 @@ export function Art({ card, className, eager, large }: { card: Pick<CardData, 't
     // Covers are square: show the whole cover over a blurred copy of itself rather than cropping it.
     return (
       <div className={cx('relative overflow-hidden bg-surface', className)}>
-        <img src={src} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-150 object-cover opacity-60 blur-xl" loading="lazy" />
+        {/* A soft copy of the cover fills any space around it. Only on large art (a title's page):
+            in a grid the cover fills its square box, and a blur under every cover made the
+            Music grid stutter while scrolling. */}
+        {large && <img src={src} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-150 object-cover opacity-60 blur-xl" loading="lazy" />}
         {!loaded && <div className="absolute inset-0 bg-strong/60" aria-hidden="true" />}
         <img
           ref={ref}
@@ -123,7 +126,7 @@ function CardStars({ card }: { card: CardData }) {
   const [value, setValue] = useState<number | null>(card.user_rating);
   useEffect(() => setValue(card.user_rating), [card.user_rating]);
   return (
-    <div className={cx('absolute bottom-2.5 left-2 z-10 rounded-full bg-black/70 px-1.5 py-1 opacity-0 shadow-lg backdrop-blur-sm transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100')} onClick={(e) => e.stopPropagation()}>
+    <div className={cx('absolute bottom-2.5 left-2 z-10 rounded-full bg-black/80 px-1.5 py-1 opacity-0 shadow-lg transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100')} onClick={(e) => e.stopPropagation()}>
       <Stars
         size={15}
         emptyClass="text-white/35"

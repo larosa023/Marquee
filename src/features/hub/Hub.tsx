@@ -2,7 +2,8 @@
 // Anime has its own screen (series and films), and TV leaves it out.
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useAutoLoad } from '../shell/scrolling';
 import { api } from '@/lib/api';
 import { countdown, releaseLabel } from '@/lib/format';
 import { img } from '@/lib/img';
@@ -99,6 +100,11 @@ export default function Hub({ media }: { media: Section }) {
     initialPageParam: 0,
     getNextPageParam: (last) => last.next,
   });
+  // More titles load by themselves as you near the end of the grid.
+  const sentinel = useRef<HTMLDivElement>(null);
+  useAutoLoad(sentinel, !!q.hasNextPage, () => {
+    if (!q.isFetchingNextPage) void q.fetchNextPage();
+  });
   const cards = q.data?.pages.flatMap((p) => p.cards) ?? [];
   const platforms = q.data?.pages[0]?.platforms ?? [];
   return (
@@ -172,11 +178,10 @@ export default function Hub({ media }: { media: Section }) {
       ) : (
         <>
           <CardGrid cards={cards} origin={`hub-${media}`} onContext={menu.onContext} />
-          {q.hasNextPage && (
-            <div className="mt-8 flex justify-center">
-              <Button busy={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
-                {q.isFetchingNextPage ? 'Loading…' : 'Show more'}
-              </Button>
+          <div ref={sentinel} className="h-px" />
+          {q.isFetchingNextPage && (
+            <div className="mt-7">
+              <GridSkeleton count={7} />
             </div>
           )}
         </>

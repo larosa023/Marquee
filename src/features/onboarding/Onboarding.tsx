@@ -10,6 +10,7 @@ import { MEDIA, type Card, type Media } from '@/lib/types';
 import { EMPTY, useApp, useSetting } from '@/state/app';
 import { Art } from '@/ui/Card';
 import { Icon, mediaIcon } from '@/ui/icons';
+import { RiseText, fireConfetti } from '@/ui/anim';
 import { Logo } from '@/ui/Logo';
 import { Button, Chip, Segmented, Select, cx } from '@/ui/primitives';
 import { WindowControls } from '../shell/Chrome';
@@ -68,9 +69,7 @@ function Welcome({ next }: { next: () => void }) {
       <motion.div initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 160, damping: 16 }}>
         <Logo size={112} active />
       </motion.div>
-      <motion.h1 className="display mt-8 text-[46px] font-extrabold leading-none" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }}>
-        Welcome to Marquee
-      </motion.h1>
+      <RiseText text="Welcome to Marquee" delay={0.15} className="display mt-8 text-[46px] font-extrabold leading-none" />
       <motion.p className="mt-4 max-w-xl text-[17px] text-subtext" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}>
         Every new movie, show, game and album worth knowing about, picked for your taste, with one click to save it where it belongs.
       </motion.p>
@@ -349,6 +348,10 @@ function Build({ picked, finish }: { picked: Set<number>; finish: () => void }) 
   }, [sync.label, phase]);
 
   const pct = phase === 'done' ? 1 : phase === 'seeding' ? 0.04 : Math.max(0.06, sync.pct);
+  // A burst of confetti the moment the first feed is ready.
+  useEffect(() => {
+    if (phase === 'done') fireConfetti();
+  }, [phase]);
   return (
     <div className="flex h-full flex-col items-center justify-center text-center">
       <Logo size={96} active={phase === 'seeding' || phase === 'syncing'} />

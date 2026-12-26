@@ -82,10 +82,6 @@ impl Transport for ReqwestTransport {
             b = b.body(body.clone());
         }
         let host = url::Url::parse(&req.url).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
-        if host == "localhost" || host == "127.0.0.1" || host == "[::1]" {
-            // A local model may need to load into memory before it answers.
-            b = b.timeout(Duration::from_secs(180));
-        }
         let resp = b.send().await.map_err(|_| Error::Offline(host.clone()))?;
         let status = resp.status().as_u16();
         let headers = resp.headers().iter().filter_map(|(k, v)| Some((k.to_string(), v.to_str().ok()?.to_string()))).collect();
@@ -118,7 +114,6 @@ fn limit_for(host: &str) -> (f64, f64) {
         "datasets.imdbws.com" => (2.0, 2.0),
         h if h.ends_with("steamstatic.com") => (150.0, 200.0),
         "archive.org" => (6.0, 12.0),
-        "localhost" | "127.0.0.1" => (50.0, 50.0), // Ollama
         _ => (4.0, 6.0),
     }
 }

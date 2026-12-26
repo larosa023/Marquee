@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, errorMessage } from '@/lib/api';
+import { discoverPath } from '@/lib/discover';
 import { noun } from '@/lib/format';
 import { MEDIA, type Card, type Media } from '@/lib/types';
 import { useApp } from '@/state/app';
@@ -10,7 +11,8 @@ import { refreshFeeds } from '@/ui/actions';
 import { useCardMenu } from '@/ui/CardMenu';
 import { Icon, mediaIcon, type IconName } from '@/ui/icons';
 import { MenuButton, Modal, type MenuItem } from '@/ui/overlays';
-import { Button, EmptyState, ErrorState, PageHeader, Select, Skeleton, cx } from '@/ui/primitives';
+import { TasteShape, type ShapeAxis } from '@/ui/anim';
+import { Button, EmptyState, ErrorState, PageHeader, Segmented, Select, Skeleton, cx } from '@/ui/primitives';
 import { Row } from '@/ui/Row';
 
 interface Feature {
@@ -373,6 +375,30 @@ function Monthly({ data }: { data: TasteData['stats']['monthly'] }) {
   );
 }
 
+/** Your strongest moods as a shape, which springs into each medium's own shape as you switch. */
+function Shape({ data }: { data: TasteData['dna'] }) {
+  const used = ORDER.filter((m) => data.some((d) => (d.media[m] ?? 0) > 0.005));
+  const [series, setSeries] = useState<'all' | Media>('all');
+  const axes: ShapeAxis[] = useMemo(() => {
+    const top = data.slice(0, Math.min(8, Math.max(3, data.length >= 6 ? 6 : data.length)));
+    const max = Math.max(...top.map((d) => d.weight), 0.0001);
+    const perMedia = Object.fromEntries(ORDER.map((m) => [m, Math.max(...top.map((d) => d.weight * (d.media[m] ?? 0)), 0.0001)])) as Record<Media, number>;
+    return top.map((d) => ({ label: d.label, values: { all: d.weight / max, ...Object.fromEntries(ORDER.map((m) => [m, (d.weight * (d.media[m] ?? 0)) / perMedia[m]])) } }));
+  }, [data]);
+  return (
+    <Panel title="Your taste shape" hint="Your strongest moods. Switch media to see how each one shapes it.">
+      {used.length > 1 && (
+        <div className="mb-2">
+          <Segmented label="Medium" size="sm" value={series} onChange={setSeries} options={[{ value: 'all', label: 'All' }, ...used.map((m) => ({ value: m, label: NAME[m] }))]} />
+        </div>
+      )}
+      <div className="grid place-items-center">
+        <TasteShape axes={axes} series={series} />
+      </div>
+    </Panel>
+  );
+}
+
 export function Dial({ value }: { value: number }) {
   const [local, setLocal] = useState(value);
   const setSetting = useApp((s) => s.setSetting);
@@ -661,7 +687,12 @@ export default function Taste() {
           <Adventurous value={data.adventurous} />
         </div>
 
-        {data.dna.length > 0 && <Dna data={data.dna} modes={modes} setOverride={setOverride} />}
+        {data.dna.length > 0 && (
+          <div className={cx('grid items-start gap-4', data.dna.length >= 3 && 'xl:grid-cols-[minmax(0,1fr)_380px]')}>
+            <Dna data={data.dna} modes={modes} setOverride={setOverride} />
+            {data.dna.length >= 3 && <Shape data={data.dna} />}
+          </div>
+        )}
 
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           {ORDER.map((m) => (
@@ -670,13 +701,13 @@ export default function Taste() {
         </div>
 
         {data.creators.length > 0 && (
-          <Panel title="Favorite creators" hint="The people, studios and artists behind what you rate highest. Click one to pin or block.">
+          <Panel title="Favorite creators" hint="The people, studios and artists behind what you rate highest. Click one to see all their work, pin or block.">
             <ul className="flex flex-wrap gap-2">
               {data.creators.map((c) => {
                 const mode = modes.get(c.feature);
                 return (
                   <li key={c.feature}>
-                    <MenuButton items={overrideItems(c, mode, setOverride)} label={`Options for ${c.label}`}>
+                    <MenuButton items={[{ id: 'open', label: 'See all their work', icon: 'compass', run: () => useApp.getState().navigate(discoverPath(c.feature)) }, { id: 'sep', label: '', separator: true }, ...overrideItems(c, mode, setOverride)]} label={`Options for ${c.label}`}>
                       {(open) => (
                         <button type="button" onClick={open} className={cx('hairline inline-flex h-11 items-center gap-2.5 rounded-control bg-strong px-3 text-left hover:bg-hover', mode === 'block' && 'opacity-60')}>
                           {mode && <Icon name={mode === 'pin' ? 'pin' : 'ban'} size={14} className={mode === 'pin' ? 'text-accent' : 'text-bad'} />}

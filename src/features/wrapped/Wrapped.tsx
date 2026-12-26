@@ -6,6 +6,7 @@ import { api, errorMessage, pickSave, shell } from '@/lib/api';
 import { img } from '@/lib/img';
 import type { Card } from '@/lib/types';
 import { useApp } from '@/state/app';
+import { Odometer } from '@/ui/anim';
 import { Art } from '@/ui/Card';
 import { Icon, type IconName } from '@/ui/icons';
 import { Modal } from '@/ui/overlays';
@@ -175,7 +176,7 @@ function Hero({ data }: { data: WrappedData }) {
       <div className="relative grid grid-cols-2 gap-6 pt-3 md:grid-cols-4">
         {stats.map(([value, label], i) => (
           <motion.div key={label} initial={reduce ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.08 }}>
-            <div className="display tnum text-[44px] font-extrabold leading-none">{value}</div>
+            <Odometer text={value} className="display text-[44px] font-extrabold" />
             <div className="mt-1.5 text-subtext">{label}</div>
           </motion.div>
         ))}

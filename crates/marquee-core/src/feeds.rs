@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 
 /// Titles that may appear in a feed: scored (blocked and dismissed titles have no score row).
-const VISIBLE: &str = "i.media != 'artist' AND s.item_id IS NOT NULL";
+pub(crate) const VISIBLE: &str = "i.media != 'artist' AND s.item_id IS NOT NULL";
 /// A game on sale at, or within 10% of, the lowest price on record (see `notifications::near_low`).
 const NEAR_LOW: &str = "COALESCE(json_extract(i.data, '$.discount'), 0) > 0 AND json_extract(i.data, '$.low.cents') IS NOT NULL AND json_extract(i.data, '$.price.cents') <= json_extract(i.data, '$.low.cents') * 1.1";
 
@@ -33,7 +33,7 @@ pub fn mark_anime(conn: &rusqlite::Connection) -> Result<usize> {
     )?)
 }
 
-const NOT_DONE: &str = "NOT EXISTS (SELECT 1 FROM user_events e WHERE e.item_id = i.id AND e.kind IN ('watched', 'play', 'rating', 'owned'))";
+pub(crate) const NOT_DONE: &str = "NOT EXISTS (SELECT 1 FROM user_events e WHERE e.item_id = i.id AND e.kind IN ('watched', 'play', 'rating', 'owned'))";
 
 #[derive(Debug, Default, Clone, Deserialize)]
 #[serde(default)]
@@ -72,7 +72,7 @@ fn in_list(n: usize) -> String {
 }
 
 /// Builds the WHERE clause and its parameters for a set of filters.
-fn where_clause(ctx: &Ctx, f: &Filters) -> (String, Vec<Sql>) {
+pub(crate) fn where_clause(ctx: &Ctx, f: &Filters) -> (String, Vec<Sql>) {
     let mut sql = vec![VISIBLE.to_string()];
     let mut args: Vec<Sql> = vec![];
     let media: Vec<&String> = f.media.iter().filter(|m| Media::parse(m).map(|m| m != Media::Artist).unwrap_or(false)).collect();
@@ -156,7 +156,7 @@ fn where_clause(ctx: &Ctx, f: &Filters) -> (String, Vec<Sql>) {
 const MY_ARTISTS: &str = "(EXISTS (SELECT 1 FROM follows fo WHERE fo.kind = 'artist' AND lower(fo.name) = lower(json_extract(i.data, '$.artist')))
     OR EXISTS (SELECT 1 FROM items a JOIN user_events e ON e.item_id = a.id WHERE a.media = 'artist' AND lower(a.title) = lower(json_extract(i.data, '$.artist'))))";
 
-fn order_by(sort: &str) -> &'static str {
+pub(crate) fn order_by(sort: &str) -> &'static str {
     match sort {
         "date" => "i.release_date IS NULL, i.release_date ASC, s.score DESC",
         "date_desc" => "i.release_date IS NULL, i.release_date DESC, s.score DESC",
@@ -166,7 +166,7 @@ fn order_by(sort: &str) -> &'static str {
     }
 }
 
-fn query_cards(ctx: &Ctx, where_sql: &str, args: &[Sql], order: &str, limit: i64, offset: i64) -> Result<Vec<Card>> {
+pub(crate) fn query_cards(ctx: &Ctx, where_sql: &str, args: &[Sql], order: &str, limit: i64, offset: i64) -> Result<Vec<Card>> {
     let conn = ctx.db.lock();
     let sql = format!("SELECT {CARD_COLS} FROM {CARD_FROM} WHERE {where_sql} ORDER BY {order} LIMIT {limit} OFFSET {offset}");
     let mut stmt = conn.prepare(&sql)?;
@@ -175,7 +175,7 @@ fn query_cards(ctx: &Ctx, where_sql: &str, args: &[Sql], order: &str, limit: i64
 }
 
 /// Re-ranks cards so a row isn't all one franchise, creator or medium.
-fn spread(ctx: &Ctx, list: Vec<Card>, take: usize, lambda: f64) -> Result<Vec<Card>> {
+pub(crate) fn spread(ctx: &Ctx, list: Vec<Card>, take: usize, lambda: f64) -> Result<Vec<Card>> {
     if list.len() <= 2 {
         return Ok(list);
     }
@@ -193,7 +193,7 @@ fn spread(ctx: &Ctx, list: Vec<Card>, take: usize, lambda: f64) -> Result<Vec<Ca
     Ok(order.into_iter().filter_map(|id| by_id.remove(&id)).collect())
 }
 
-fn diversity(ctx: &Ctx) -> f64 {
+pub(crate) fn diversity(ctx: &Ctx) -> f64 {
     0.25 + 0.45 * taste::TasteSettings::load(&ctx.db).dial
 }
 

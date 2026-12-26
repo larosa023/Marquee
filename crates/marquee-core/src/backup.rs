@@ -69,7 +69,7 @@ pub fn create(ctx: &Ctx, dest: Option<&Path>, automatic: bool) -> Result<PathBuf
         {
             // Caches are rebuilt on demand and would only make the file large.
             let snap = rusqlite::Connection::open(&tmp)?;
-            snap.execute_batch("DELETE FROM cache; DELETE FROM image_cache; DELETE FROM embeddings; DELETE FROM pending_writes; VACUUM;")?;
+            snap.execute_batch("DELETE FROM cache; DELETE FROM image_cache; DELETE FROM pending_writes; VACUUM;")?;
         }
         let file = std::fs::File::create(&dest)?;
         let mut zip = zip::ZipWriter::new(file);
@@ -261,7 +261,7 @@ pub fn delete_everything(ctx: &Ctx) -> Result<()> {
              DELETE FROM user_events; DELETE FROM list_items; DELETE FROM lists WHERE kind = 'custom'; UPDATE lists SET mirror = NULL;
              DELETE FROM follows; DELETE FROM notifications; DELETE FROM items; DELETE FROM item_ids; DELETE FROM item_features; DELETE FROM item_similar;
              DELETE FROM cache; DELETE FROM image_cache; DELETE FROM settings; DELETE FROM pending_writes; DELETE FROM taste_profile; DELETE FROM taste_overrides;
-             DELETE FROM scores; DELETE FROM price_history; DELETE FROM embeddings;
+             DELETE FROM scores; DELETE FROM price_history;
              UPDATE sources SET status = 'disconnected', account = NULL, last_sync = NULL, error = NULL, config = '{}';
              COMMIT;
              PRAGMA foreign_keys = ON;",

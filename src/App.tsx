@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/reac
 import { AnimatePresence, LayoutGroup, MotionConfig, motion } from 'framer-motion';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { CommandPalette } from './features/shell/CommandPalette';
+import { BackToTop, restoreScroll, useKeyboardScrolling, useScrollingFlag } from './features/shell/scrolling';
 import { Sidebar, TopBar } from './features/shell/Chrome';
 import { api, errorMessage, on, shell } from './lib/api';
 import { useHotkeys } from './lib/hotkeys';
@@ -22,6 +23,7 @@ const Hub = lazy(() => import('./features/hub/Hub'));
 const Lists = lazy(() => import('./features/lists/Lists'));
 const Taste = lazy(() => import('./features/taste/Taste'));
 const Search = lazy(() => import('./features/search/Search'));
+const Discover = lazy(() => import('./features/discover/Discover'));
 const Settings = lazy(() => import('./features/settings/Settings'));
 const Detail = lazy(() => import('./features/detail/Detail'));
 const Onboarding = lazy(() => import('./features/onboarding/Onboarding'));
@@ -53,6 +55,8 @@ function Page({ path }: { path: string }) {
       return <Home />;
     case 'for-you':
       return sub === 'rate' ? <QuickRate /> : <ForYou />;
+    case 'discover':
+      return <Discover feature={sub ? decodeURIComponent(sub) : undefined} />;
     case 'calendar':
       return <Calendar />;
     case 'movies':
@@ -260,13 +264,20 @@ function Shell() {
   // Also keep the shell informed, so a live update returns here.
   const scrollMemory = useRef(new Map<string, number>());
   const shownPath = useRef(path);
+  const shownTop = useRef(path.split('/')[1] ?? 'home');
+  // Moving to another screen waits for the old one to fade out before jumping to the new position,
+  // so the outgoing page doesn't visibly snap to the top first.
+  const pendingScroll = useRef<number | null>(null);
+  const stopRestore = useRef<() => void>(() => {});
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
     let frame = 0;
     const onScroll = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => scrollMemory.current.set(shownPath.current, el.scrollTop));
+      frame = requestAnimationFrame(() => {
+        if (pendingScroll.current == null) scrollMemory.current.set(shownPath.current, el.scrollTop);
+      });
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => {
@@ -276,24 +287,42 @@ function Shell() {
   }, [boot]);
   useEffect(() => {
     const el = scroller.current;
-    shownPath.current = path;
     const pushed = navigation.pushed;
     navigation.pushed = false;
+    const top = path.split('/')[1] ?? 'home';
     const target = pushed ? 0 : (scrollMemory.current.get(path) ?? 0);
+    const sameScreen = top === shownTop.current;
+    shownPath.current = path;
+    shownTop.current = top;
+    stopRestore.current();
     if (!el) return;
-    el.scrollTo({ top: 0 });
-    if (!target) return;
-    // The page fades in and its data may still be arriving: keep trying until it's tall enough.
-    let tries = 0;
-    const timer = setInterval(() => {
-      tries += 1;
-      if (el.scrollHeight - el.clientHeight >= target || tries > 20) {
-        el.scrollTo({ top: target });
-        clearInterval(timer);
-      }
-    }, 60);
-    return () => clearInterval(timer);
-  }, [path]);
+    if (sameScreen || appearance.motion === 'off') {
+      pendingScroll.current = null;
+      stopRestore.current = restoreScroll(el, target);
+      return;
+    }
+    pendingScroll.current = target;
+    // In case the exit animation never reports back (motion turned off mid-way, say).
+    const fallback = setTimeout(() => {
+      if (pendingScroll.current == null) return;
+      const t = pendingScroll.current;
+      pendingScroll.current = null;
+      stopRestore.current = restoreScroll(el, t);
+    }, 450);
+    return () => clearTimeout(fallback);
+  }, [path, appearance.motion]);
+  const onPageExited = () => {
+    const el = scroller.current;
+    if (!el || pendingScroll.current == null) return;
+    const t = pendingScroll.current;
+    pendingScroll.current = null;
+    stopRestore.current = restoreScroll(el, t);
+  };
+  useScrollingFlag(scroller, boot);
+  useKeyboardScrolling(
+    scroller,
+    useMemo(() => () => useApp.getState().item != null || useApp.getState().paletteOpen || !!document.querySelector('[role="dialog"][aria-modal="true"]'), []),
+  );
   useEffect(() => {
     void shell('set_ui_state', { state: { route: location.hash } }).catch(() => {});
   }, [path, item]);
@@ -340,6 +369,7 @@ function Shell() {
     'quick-rate': () => go('/for-you/rate'),
     home: () => go('/home'),
     'for-you': () => go('/for-you'),
+    discover: () => go('/discover'),
     calendar: () => go('/calendar'),
     movies: () => go('/movies'),
     tv: () => go('/tv'),
@@ -384,10 +414,10 @@ function Shell() {
       <LayoutGroup>
         <div className="flex h-full">
           <Sidebar />
-          <div className="flex min-w-0 flex-1 flex-col">
+          <div className="relative flex min-w-0 flex-1 flex-col">
             <TopBar />
-            <main ref={scroller} id="main" className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden bg-bg pt-5" tabIndex={-1}>
-              <AnimatePresence mode="wait" initial={false}>
+            <main ref={scroller} id="main" className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain bg-bg pt-5" tabIndex={-1}>
+              <AnimatePresence mode="wait" initial={false} onExitComplete={onPageExited}>
                 <motion.div key={top} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18, ease: [0.2, 0.7, 0.2, 1] }} className="min-h-full pb-16">
                   <Suspense fallback={<PageFallback />}>
                     <Page path={path} />
@@ -395,6 +425,7 @@ function Shell() {
                 </motion.div>
               </AnimatePresence>
             </main>
+            <BackToTop scroller={scroller} path={path} />
           </div>
         </div>
         {top === 'reel' && (

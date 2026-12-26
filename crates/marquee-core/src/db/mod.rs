@@ -16,6 +16,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (5, include_str!("migrations/0005_speed.sql")),
     (6, include_str!("migrations/0006_taste_levels.sql")),
     (7, include_str!("migrations/0007_notes_targets.sql")),
+    (8, include_str!("migrations/0008_no_local_ai.sql")),
 ];
 
 #[derive(Clone)]

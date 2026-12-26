@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import { credit, typeBadge } from '@/lib/format';
 import type { Card } from '@/lib/types';
 import { useApp } from '@/state/app';
+import { fireConfetti } from '@/ui/anim';
 import { useRate } from '@/ui/actions';
 import { Art, TypeBadge } from '@/ui/Card';
 import { Button, EmptyState, ErrorState, Kbd, PageHeader, Skeleton } from '@/ui/primitives';
@@ -153,6 +154,7 @@ export default function QuickRate() {
   const onRated = useCallback(
     (rated: number) => {
       setDone(rated);
+      if (rated >= 5) fireConfetti();
       void qc.invalidateQueries({ queryKey: ['home'] });
     },
     [qc],

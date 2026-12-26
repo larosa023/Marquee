@@ -7,7 +7,7 @@ use crate::ctx::{Ctx, API_KEYS};
 use crate::error::{Error, Result};
 use crate::integrations::{self, import, letterboxd, spotify, steam, trakt};
 use crate::model::*;
-use crate::{ai, backup, catalog, export, feeds, hangar, images, notifications, store, sync, taste, themes};
+use crate::{backup, catalog, export, feeds, hangar, images, notifications, store, sync, taste, themes};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -210,7 +210,7 @@ pub async fn dispatch(ctx: &Arc<Ctx>, method: &str, p: Value) -> Result<Value> {
         "settings.set" => {
             let key = text(&p, "key")?;
             store::set_setting(&c.db, key, &p["value"])?;
-            if key == "taste" || key == "ai" {
+            if key == "taste" {
                 rescore_soon(ctx);
             }
             if key == "cache.image_cap_mb" {
@@ -252,13 +252,15 @@ pub async fn dispatch(ctx: &Arc<Ctx>, method: &str, p: Value) -> Result<Value> {
         }
         "diagnostics" => json!(diagnostics(c)?),
         "providers" => json!(catalog::tmdb::provider_list(c).await?),
-        "ai.status" => serde_json::to_value(ai::status(c).await)?,
         "hangar.manifest" => hangar::manifest_entry(),
 
         // ---------------------------------------------------------- feeds
         "home" => feeds::home(c)?,
         "for_you" => feeds::for_you(c, &filters(&p), p["offset"].as_u64().unwrap_or(0) as usize, p["limit"].as_u64().unwrap_or(40).min(100) as usize)?,
         "hub" => feeds::hub(c, text(&p, "media")?, &filters(&p), p["offset"].as_u64().unwrap_or(0) as usize, p["limit"].as_u64().unwrap_or(60).min(120) as usize)?,
+        "discover" => crate::discover::overview(c)?,
+        "discover.moods" => json!(crate::discover::moods(c, p["limit"].as_u64().unwrap_or(60) as usize)?),
+        "discover.browse" => crate::discover::browse(c, text(&p, "feature")?, &filters(&p), p["offset"].as_u64().unwrap_or(0) as usize, p["limit"].as_u64().unwrap_or(60).min(120) as usize)?,
         "tracked_shows" => json!(feeds::tracked_shows(c, p["anime"].as_bool().unwrap_or(false))?),
         "calendar" => json!(feeds::calendar(c, text(&p, "from")?, text(&p, "to")?, opt(&p, "scope").unwrap_or("taste"))?),
         "reel" => {
@@ -298,18 +300,6 @@ pub async fn dispatch(ctx: &Arc<Ctx>, method: &str, p: Value) -> Result<Value> {
         "today" => json!(feeds::today_releases(c, p["limit"].as_i64().unwrap_or(8))?),
         "item" => feeds::detail(c, int(&p, "id")?).await?,
         "item.episodes" => feeds::episodes(c, int(&p, "id")?).await?,
-        "item.blurb" => {
-            let id = int(&p, "id")?;
-            let (item, why, liked) = {
-                let conn = c.db.lock();
-                let item = store::get_item(&conn, id)?;
-                let why: Vec<String> = conn.query_row("SELECT why FROM scores WHERE item_id = ?1", [id], |r| r.get::<_, String>(0)).ok().and_then(|w| serde_json::from_str(&w).ok()).unwrap_or_default();
-                let mut stmt = conn.prepare("SELECT i.title FROM items i JOIN user_events e ON e.item_id = i.id WHERE e.kind = 'rating' AND e.value >= 4.5 ORDER BY e.at DESC LIMIT 8")?;
-                let liked: Vec<String> = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-                (item, why, liked)
-            };
-            json!({ "blurb": ai::blurb(c, &item.title, item.media.as_str(), item.overview.as_deref().unwrap_or(""), &why, &liked).await })
-        }
         "search" => {
             let media = opt(&p, "media").and_then(Media::parse);
             match catalog::search_everything(c, text(&p, "query")?, media, 12).await {

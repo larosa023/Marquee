@@ -8,6 +8,7 @@ import { ago, noun } from '@/lib/format';
 import type { KeyStatus, SourceStatus } from '@/lib/types';
 import { EMPTY, useApp } from '@/state/app';
 import { refreshFeeds } from '@/ui/actions';
+import { PlugIn } from '@/ui/anim';
 import { Icon, type IconName } from '@/ui/icons';
 import { Modal } from '@/ui/overlays';
 import { Badge, Button, Input, Toggle, cx } from '@/ui/primitives';
@@ -378,10 +379,30 @@ function SourceCard({ s, keys, compact, onConnect, onKeys }: { s: SourceStatus; 
   const isFile = s.id === 'serializd' || s.id === 'import';
   const connected = s.status !== 'disconnected';
   const missing = (SOURCE_KEYS[s.id] ?? []).filter((k) => !keys.find((x) => x.name === k)?.set);
+  // A service that has just connected gets a moment of celebration: the two halves plug together.
+  const wasConnected = useRef(connected);
+  const [justConnected, setJustConnected] = useState(false);
+  useEffect(() => {
+    if (connected && !wasConnected.current && !isFile) {
+      setJustConnected(true);
+      const t = setTimeout(() => setJustConnected(false), 2600);
+      wasConnected.current = connected;
+      return () => clearTimeout(t);
+    }
+    wasConnected.current = connected;
+  }, [connected, isFile]);
   const sub = isFile ? (s.config?.last_file ? `Last file: ${s.config.last_file}, imported ${ago(s.config.imported_at)}` : null) : connected ? [s.account, s.last_sync ? `synced ${ago(s.last_sync)}` : 'not synced yet'].filter(Boolean).join(' · ') : null;
 
   return (
-    <li className="hairline rounded-card bg-surface">
+    <li className="hairline relative overflow-hidden rounded-card bg-surface">
+      <AnimatePresence>
+        {justConnected && (
+          <motion.div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-4 bg-surface/92" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} role="status">
+            <PlugIn size={96} />
+            <span className="text-[15px] font-semibold">{s.name} connected</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
       <div className="flex items-center gap-3.5 p-4">
         <span className={cx('grid h-11 w-11 shrink-0 place-items-center rounded-control', connected ? 'bg-accent/15 text-accent' : 'bg-strong text-subtext')}>
           <Icon name={SOURCE_ICON[s.id] ?? 'plug'} size={21} />

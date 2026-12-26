@@ -47,7 +47,7 @@ describe('Search', () => {
     await userEvent.type(screen.getByRole('combobox'), 'zzzz');
     expect(await screen.findByRole('heading', { name: 'Nothing found for "zzzz"' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Try it as a vibe' }));
-    expect(await screen.findByText(/tag matching/)).toBeInTheDocument();
+    expect(await screen.findByText(/\d+ match/)).toBeInTheDocument();
   });
 
   it('runs a vibe search from the route and shows what it understood', async () => {
@@ -55,7 +55,7 @@ describe('Search', () => {
     renderApp(<Search initial="vibe:something cozy" />);
     expect(await screen.findByText('cozy')).toBeInTheDocument();
     expect(screen.getByRole('combobox')).toHaveValue('something cozy');
-    expect(screen.getByText(/Matched by mood and theme tags/)).toBeInTheDocument();
+    expect(screen.getByText(/Matched by mood, theme and genre words/)).toBeInTheDocument();
   });
 
   it('explains that results are local-only while offline', async () => {

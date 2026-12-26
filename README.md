@@ -20,6 +20,7 @@ _Screenshots go here once the first release is installed. Suggested set: Home, a
 
 - **Home, "Now Showing"**: hero carousel and rows for Out This Week, Coming Soon, New Seasons of Shows You Watch, New From Artists You Love, Games You Wishlisted Are Out or On Sale, Trending, and Hidden Gems For You.
 - **For You**: an endless mixed feed with filters, and **Quick Rate** for tuning your profile fast.
+- **Discover**: a 3D shelf of top picks, browse by mood across every medium, "Because you loved…" rows, pages for the directors, actors, studios, developers and artists behind what you love, hidden gems, something different and older titles from the archive.
 - **Release Calendar**: month, week and agenda views; follow titles, artists and franchises; export to `.ics`.
 - **Movies, TV, Games, Music** hubs: next-episode countdowns, Steam prices and lowest price, Steam Deck status, new music from artists you follow.
 - **Detail pages**: trailer, cast and crew, where to watch or buy, why you'd like it, similar titles across every medium, and an episode-rating heatmap for shows.
@@ -33,12 +34,11 @@ _Screenshots go here once the first release is installed. Suggested set: Home, a
 - **Notes, price alerts and series**: private notes on any title, an "alert me when it's under $X" price for any game, and progress through film series you've started (with a Home row for the rest).
 - **Letterboxd export**: every film you've rated anywhere, in the file Letterboxd's importer reads.
 - **Surprise me**: roll a random movie, show, game or album you'd probably like.
-- **Search** across everything, and **vibe search** ("a short cozy game for a rainy Sunday").
+- **Search** across everything, and **vibe search** in plain words ("something scary but funny to watch with friends", "a short cozy game, not sad"), worked out on your PC.
 - **TV that works with no setup**: premieres, new seasons, posters, next episodes and episode ratings from TVmaze, no key needed (TMDB adds trailers and where-to-watch when you add its key).
 - **Anime gets its own screen**, separate from TV: this season's and next season's anime, series and films, and the anime you're watching.
 - **Anime from MyAnimeList**: your list, scores and Plan to Watch feed your taste, each season's new anime shows up in the feeds, and you can add, complete and score anime from Marquee.
 - **IMDb episode ratings**, the same numbers SeriesGraph charts, in every show's episode heatmap.
-- **Optional local AI** through [Ollama](https://ollama.com): natural-language vibe search, written blurbs, local embeddings.
 - Windows notifications (release days, new episodes with where to watch them, wishlist sales and a weekly round-up of games at their lowest price), a tray panel, a Ctrl+K command palette, eight themes plus a live theme editor, backup and restore, and a signed updater with rollback.
 
 The full list is in [CHANGELOG.md](CHANGELOG.md). What a third-party API won't allow, and what Marquee does instead, is in [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md).

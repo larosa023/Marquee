@@ -1,6 +1,7 @@
 // For You: one endless, mixed-media feed of personal picks, with filters.
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useAutoLoad } from '../shell/scrolling';
 import { api } from '@/lib/api';
 import type { Card, Filters } from '@/lib/types';
 import { setting, useApp } from '@/state/app';
@@ -29,16 +30,14 @@ export default function ForYou() {
     getNextPageParam: (last) => last.next,
   });
 
-  // Load the next page a screen before the end is reached.
+  // Load the next page a couple of screens before the end is reached. The observer watches the
+  // page's own scroller: measured against the window, the margin did nothing and the next page
+  // only started loading once you hit the bottom.
   const sentinel = useRef<HTMLDivElement>(null);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = q;
-  useEffect(() => {
-    const el = sentinel.current;
-    if (!el || !hasNextPage) return;
-    const io = new IntersectionObserver((entries) => entries[0].isIntersecting && !isFetchingNextPage && void fetchNextPage(), { rootMargin: '900px' });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  useAutoLoad(sentinel, !!hasNextPage, () => {
+    if (!isFetchingNextPage) void fetchNextPage();
+  });
 
   const cards = q.data?.pages.flatMap((p) => p.cards) ?? [];
   const total = q.data?.pages[0]?.total ?? 0;

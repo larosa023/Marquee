@@ -2,6 +2,40 @@
 
 All notable changes to Marquee are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.6.0
+
+### Discover
+- **A new Discover screen** in the sidebar (Ctrl+D), between For You and Calendar:
+  - **Top picks on a 3D shelf.** Drag it, click a side cover or use ← → to turn it. The front title's details sit beside it.
+  - **Browse by mood.** Tiles for the moods with the most to explore, the ones you like first. A mood covers every medium, so a mood you love in films finds games and albums too. "All moods" shows the full set.
+  - **Because you loved…** rows, built from your recent favourites by shared mood, themes and the people who made them.
+  - **People you keep coming back to:** the directors, actors, studios, developers and artists behind what you rate highly.
+  - **Hidden gems**, **Something different** (well loved, a little outside your usual) and **From the archive** (older titles that fit).
+- **Mood and person pages.** Each one lists every title with that mood, or by that person, with how many you've seen and how you rate them. You can filter by kind, hide what you've seen and sort. A mood page also suggests moods that go well with it. Pin or block a mood or person from its page.
+- **Names and moods are links.** On a title's page, click a director, actor, developer or studio to see all their work, or a mood chip to browse it. On Your Taste, Favorite creators have "See all their work".
+- **Vibe search understands everyday words**: scary, feel-good, chill, mind-bending, "with friends", "rainy day" and about a hundred more. It also handles "not": "a cozy show, not scary" leaves horror out.
+
+### Local AI removed
+- **Ollama is gone.** The AI settings, written "why" blurbs and local embeddings have been removed. Vibe search and every recommendation run on Marquee's own taste engine, entirely on your PC as before. Stored embeddings are deleted on upgrade.
+
+### Smoother scrolling, everywhere
+- **Long grids no longer stutter.** Cards stop reacting to the pointer while the page moves, so posters sliding under a still mouse don't each start a hover glow. Badges no longer blur what's behind them, and album covers no longer carry a blurred copy of themselves in grids. Movies, Music and For You scroll at full frame rate.
+- **More loads as you scroll.** Movies, TV, Anime, Games, Music, For You, Ratings and the new Discover pages fetch the next batch a couple of screens before the end, instead of waiting for you to hit the bottom or click "Show more".
+- **Page Up, Page Down, Home and End work after clicking the sidebar**, and Space and the arrow keys scroll when nothing in particular has focus.
+- **Back returns to where you were** without fighting you: if you start scrolling while the page is still loading, it stops trying to restore. Moving to another screen also waits for the old one to fade out, so it no longer snaps to the top first.
+- **A back-to-top button** appears once you're a couple of screens down.
+- **Sideways strips work with a mouse.** Cast, seasons, the gallery and the episode heatmap show arrows on hover when there's more to see, fade at the edges and can be dragged.
+
+### Motion
+New touches, from the animation hub. All of them follow the Motion setting (Full / Reduced / Off) and Windows' own animation switch.
+- **Star pop:** setting a rating pops the star and throws off a few sparks.
+- **Your taste shape** on Your Taste: a radar of your strongest moods that springs into each medium's own shape as you switch between them.
+- **Calendar flip:** the calendar's date tile flips its page as you move through months and weeks.
+- **Add-on plug:** a service that has just connected shows its two halves snapping together.
+- **Drawn check** on success messages, and an **undo countdown** ring on anything you can undo.
+- **Rolling numbers** for your ratings count and your year in review.
+- **Letter rise** and **word rotate** on Discover and the welcome screen, **deal cards** on mood tiles, and **confetti** when your first feed is ready or you finish a Quick Rate round.
+
 ## 0.5.0
 
 ### Faster

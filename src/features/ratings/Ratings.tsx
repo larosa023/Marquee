@@ -1,11 +1,13 @@
 /** Your ratings: everything you've rated, in one place, editable, with how you rate. */
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useAutoLoad } from '../shell/scrolling';
 import { api } from '@/lib/api';
 import { typeBadge } from '@/lib/format';
 import type { Card } from '@/lib/types';
 import { useApp } from '@/state/app';
 import { useRate } from '@/ui/actions';
+import { Odometer } from '@/ui/anim';
 import { Art } from '@/ui/Card';
 import { Icon } from '@/ui/icons';
 import { Button, EmptyState, ErrorState, PageHeader, Segmented, Select, Skeleton, cx } from '@/ui/primitives';
@@ -35,6 +37,10 @@ export default function Ratings() {
     initialPageParam: 0,
     getNextPageParam: (last) => last.next ?? undefined,
     placeholderData: (prev) => prev,
+  });
+  const sentinel = useRef<HTMLDivElement>(null);
+  useAutoLoad(sentinel, !!q.hasNextPage, () => {
+    if (!q.isFetchingNextPage) void q.fetchNextPage();
   });
   const first = q.data?.pages[0];
   const items = q.data?.pages.flatMap((p) => p.items) ?? [];
@@ -107,13 +113,8 @@ export default function Ratings() {
               ))}
             </ul>
           )}
-          {q.hasNextPage && (
-            <div className="mt-6 flex justify-center">
-              <Button busy={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
-                Show more
-              </Button>
-            </div>
-          )}
+          <div ref={sentinel} className="h-px" />
+          {q.isFetchingNextPage && <Skeleton className="mx-(--pad) mt-2 h-20 rounded-card!" />}
         </>
       )}
     </div>
@@ -125,7 +126,7 @@ function Summary({ page }: { page: RatingsPage }) {
   return (
     <section aria-label="How you rate" className="mx-(--pad) mb-6 flex flex-wrap items-end gap-8 rounded-card bg-surface p-5">
       <div>
-        <div className="display tnum text-[42px] font-extrabold leading-none">{page.total.toLocaleString()}</div>
+        <Odometer value={page.total} className="display text-[42px] font-extrabold" />
         <div className="mt-1 text-subtext">titles rated</div>
       </div>
       <div>

@@ -1,5 +1,6 @@
 // Five stars with halves. Click or drag across; arrow keys change by half a star; 0 clears.
 import { motion } from 'framer-motion';
+import { Burst } from './anim';
 import { useState } from 'react';
 import { cx } from './primitives';
 
@@ -7,6 +8,8 @@ const STAR = 'M12 2.8l2.8 5.9 6.4.9-4.6 4.5 1.1 6.4L12 17.5l-5.7 3 1.1-6.4-4.6-4
 
 export function Stars({ value, onChange, size = 28, label = 'Your rating', readOnly, emptyClass = 'text-strong' }: { value: number | null; onChange?: (stars: number) => void; size?: number; label?: string; readOnly?: boolean; emptyClass?: string }) {
   const [hover, setHover] = useState<number | null>(null);
+  // The star that was just clicked pops and throws off a few sparks ("Star pop").
+  const [pop, setPop] = useState<{ star: number; key: number }>({ star: 0, key: 0 });
   const shown = hover ?? value ?? 0;
   const set = (v: number) => onChange?.(Math.max(0, Math.min(5, v)));
   return (
@@ -63,15 +66,28 @@ export function Stars({ value, onChange, size = 28, label = 'Your rating', readO
               const r = e.currentTarget.getBoundingClientRect();
               const v = e.clientX - r.left < r.width / 2 ? n - 0.5 : n;
               // Clicking the current rating again clears it.
-              set(v === value ? 0 : v);
+              const next = v === value ? 0 : v;
+              if (next > 0) setPop((p) => ({ star: n, key: p.key + 1 }));
+              set(next);
             }}
           >
             <svg viewBox="0 0 24 24" width={size} height={size} className={cx('absolute inset-0', emptyClass)}>
               <path d={STAR} fill="currentColor" />
             </svg>
-            <svg viewBox="0 0 24 24" width={size} height={size} className="absolute inset-0 text-accent transition-[clip-path] duration-100" style={{ clipPath: `inset(0 ${(1 - fill) * 100}% 0 0)` }}>
+            <motion.svg
+              key={pop.star === n ? pop.key : 0}
+              viewBox="0 0 24 24"
+              width={size}
+              height={size}
+              className="absolute inset-0 text-accent transition-[clip-path] duration-100"
+              style={{ clipPath: `inset(0 ${(1 - fill) * 100}% 0 0)` }}
+              initial={pop.star === n && pop.key > 0 ? { scale: 0.3, rotate: -40 } : false}
+              animate={{ scale: 1, rotate: 0 }}
+              transition={{ type: 'spring', stiffness: 520, damping: 14 }}
+            >
               <path d={STAR} fill="currentColor" />
-            </svg>
+            </motion.svg>
+            {pop.star === n && <Burst trigger={pop.key} size={size * 2.2} />}
           </motion.span>
         );
       })}

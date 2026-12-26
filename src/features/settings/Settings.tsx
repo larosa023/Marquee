@@ -25,7 +25,6 @@ const SECTIONS: { id: string; label: string; icon: IconName; blurb: string }[] =
   { id: 'streaming', label: 'Streaming services', icon: 'tv', blurb: "Tick what you subscribe to. Marquee uses it for 'on my services' filters and where-to-watch." },
   { id: 'notifications', label: 'Notifications', icon: 'bell', blurb: 'What Marquee tells you about, and when it stays quiet.' },
   { id: 'appearance', label: 'Appearance', icon: 'palette', blurb: 'Themes, accent, motion, density and scale.' },
-  { id: 'ai', label: 'AI', icon: 'cpu', blurb: 'Optional, and entirely on this PC, through Ollama.' },
   { id: 'storage', label: 'Storage', icon: 'database', blurb: 'What Marquee keeps on disk, and where.' },
   { id: 'backup', label: 'Backup & Restore', icon: 'download', blurb: 'Keep a copy of everything, and bring it back.' },
   { id: 'updates', label: 'Updates', icon: 'rocket', blurb: 'New versions of Marquee.' },
@@ -305,68 +304,6 @@ function Notifications() {
   );
 }
 
-interface AiStatus {
-  enabled: boolean;
-  running: boolean;
-  endpoint: string;
-  models: { name: string; size: number | null; params: string | null; embedding: boolean }[];
-  chat_model: string | null;
-  embed_model: string | null;
-  error: string | null;
-}
-
-function Ai() {
-  const [stored, setStored] = useSetting<{ enabled?: boolean; endpoint?: string; chat_model?: string; embed_model?: string }>('ai', {});
-  const s = { enabled: true, endpoint: 'http://localhost:11434', chat_model: '', embed_model: '', ...stored };
-  const [endpoint, setEndpoint] = useState(s.endpoint);
-  const { data, refetch, isFetching } = useQuery({ queryKey: ['ai.status', s.endpoint, s.enabled], queryFn: () => api<AiStatus>('ai.status'), staleTime: 0 });
-  const set = (patch: Partial<typeof s>) => {
-    setStored({ ...s, ...patch });
-    setTimeout(() => void refetch(), 400);
-  };
-  const chat = (data?.models ?? []).filter((m) => !m.embedding);
-  const embed = (data?.models ?? []).filter((m) => m.embedding);
-  const size = (m: AiStatus['models'][number]) => [m.params, m.size ? `${(m.size / 1e9).toFixed(1)} GB` : null].filter(Boolean).join(', ');
-  return (
-    <>
-      <div className="hairline mb-3 flex flex-wrap items-center gap-3 rounded-card bg-surface p-4" role="status">
-        <span className={cx('grid h-11 w-11 place-items-center rounded-control', data?.running && s.enabled ? 'bg-good/15 text-good' : 'bg-strong text-subtext')}>
-          <Icon name="cpu" size={21} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="font-semibold">{!data ? 'Looking for Ollama…' : !s.enabled ? 'Local AI is off' : data.error ? "That address can't be used" : data.running ? `Ollama is running · ${data.models.length} model${data.models.length === 1 ? '' : 's'} installed` : "Ollama isn't running"}</div>
-          <div className="text-[13px] text-subtext">{data?.error ?? (data?.running ? 'Vibe search understands full sentences, picks get a written "why", and similarity uses local embeddings.' : 'Marquee works fully without it: vibe search matches mood and theme tags instead.')}</div>
-        </div>
-        <Button icon="sync" busy={isFetching} onClick={() => void refetch()}>
-          Check again
-        </Button>
-        {data && !data.running && (
-          <Button icon="external" onClick={() => void openUrl('https://ollama.com/download')}>
-            Get Ollama
-          </Button>
-        )}
-      </div>
-      <Group>
-        <Toggle checked={s.enabled} onChange={(enabled) => set({ enabled })} label="Use local AI when Ollama is running" description="Everything runs on this PC. Marquee only ever talks to an address on this computer, and nothing about you is sent anywhere." />
-        <Field label="Ollama address" description="Must be on this computer (localhost).">
-          <div className="flex gap-2">
-            <Input className="w-64" aria-label="Ollama address" value={endpoint} spellCheck={false} onChange={(e) => setEndpoint(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && set({ endpoint: endpoint.trim() })} />
-            <Button disabled={endpoint.trim() === s.endpoint} onClick={() => set({ endpoint: endpoint.trim() })}>
-              Save
-            </Button>
-          </div>
-        </Field>
-        <Field label="Model for vibe search and write-ups" description={chat.length === 0 && data?.running ? 'No chat model installed. Try: ollama pull llama3.2' : 'Smaller models answer faster.'}>
-          <Select label="Chat model" className="w-64" value={s.chat_model} onChange={(chat_model) => set({ chat_model })} options={[{ value: '', label: data?.chat_model ? `Automatic (${data.chat_model})` : 'Automatic' }, ...chat.map((m) => ({ value: m.name, label: size(m) ? `${m.name} (${size(m)})` : m.name }))]} />
-        </Field>
-        <Field label="Model for similarity" description={embed.length === 0 && data?.running ? 'No embedding model installed. Try: ollama pull nomic-embed-text' : 'An embedding model, such as nomic-embed-text.'}>
-          <Select label="Embedding model" className="w-64" value={s.embed_model} onChange={(embed_model) => set({ embed_model })} options={[{ value: '', label: data?.embed_model ? `Automatic (${data.embed_model})` : 'Automatic' }, ...embed.map((m) => ({ value: m.name, label: m.name }))]} />
-        </Field>
-      </Group>
-    </>
-  );
-}
-
 function Shortcuts() {
   const [overrides, setOverrides] = useSetting<Record<string, string>>('shortcuts', {});
   const [recording, setRecording] = useState<string | null>(null);
@@ -590,8 +527,6 @@ export default function Settings({ section }: { section: string }) {
     case 'appearance':
       body = <AppearanceSection />;
       break;
-    case 'ai':
-      body = <Ai />;
       break;
     case 'storage':
       body = <StorageSection />;

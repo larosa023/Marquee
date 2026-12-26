@@ -1,18 +1,15 @@
 //! Vibe search: "a short cozy game for a rainy Sunday", "albums that sound like Blade Runner".
 //!
-//! With Ollama running, a local model turns the sentence into media types, shared tags and
-//! reference titles. Without it, the same structure is pulled out with the tag vocabulary.
-//! Either way the search itself runs on the shared tags, so results cross media.
+//! The sentence is turned into media types, shared tags and reference titles with the tag
+//! vocabulary, entirely on this PC. The search itself runs on the shared tags, so results cross media.
 
 use super::vocab;
-use crate::ai;
 use crate::catalog;
 use crate::ctx::Ctx;
 use crate::error::Result;
 use crate::model::*;
 use crate::store;
 use serde::Serialize;
-use serde_json::Value;
 use std::collections::HashMap;
 
 #[derive(Debug, Default, Clone, Serialize, PartialEq)]
@@ -60,7 +57,141 @@ fn references(text: &str) -> Vec<String> {
     out
 }
 
-/// The no-AI parser.
+/// Everyday words people use to describe a mood, mapped to the shared tags. The catalog
+/// vocabulary covers how services label things; this covers how people talk.
+const EVERYDAY: &[(&str, &str)] = &[
+    ("scary", "g:horror t:tense"),
+    ("spooky", "t:supernatural t:gothic"),
+    ("creepy", "g:horror t:dark"),
+    ("terrifying", "g:horror t:tense"),
+    ("frightening", "g:horror t:tense"),
+    ("halloween", "g:horror t:supernatural"),
+    ("intense", "t:tense t:energetic"),
+    ("thrilling", "t:tense"),
+    ("edge of my seat", "t:tense"),
+    ("gripping", "t:tense"),
+    ("laugh", "t:funny"),
+    ("hilarious", "t:funny"),
+    ("silly", "t:funny t:whimsical"),
+    ("lighthearted", "t:funny t:uplifting"),
+    ("light hearted", "t:funny t:uplifting"),
+    ("feel good", "t:uplifting t:hopeful"),
+    ("happy", "t:uplifting"),
+    ("cheerful", "t:uplifting"),
+    ("comforting", "t:cozy t:uplifting"),
+    ("comfort", "t:cozy"),
+    ("warm", "t:cozy"),
+    ("rainy", "t:cozy t:melancholic"),
+    ("rainy day", "t:cozy"),
+    ("snowy", "t:cozy"),
+    ("winter", "t:cozy"),
+    ("sunday", "t:relaxing"),
+    ("relax", "t:relaxing"),
+    ("unwind", "t:relaxing t:cozy"),
+    ("calm", "t:relaxing"),
+    ("peaceful", "t:relaxing t:cozy"),
+    ("sleepy", "t:relaxing t:dreamy"),
+    ("background", "t:relaxing t:lo-fi"),
+    ("study", "t:lo-fi t:relaxing"),
+    ("focus", "t:minimalist t:lo-fi"),
+    ("sad", "t:melancholic t:tragic"),
+    ("cry", "t:tragic t:melancholic"),
+    ("tearjerker", "t:tragic"),
+    ("emotional", "t:tragic t:introspective"),
+    ("moving", "t:introspective t:hopeful"),
+    ("bittersweet", "t:melancholic t:hopeful"),
+    ("lonely", "t:isolation t:melancholic"),
+    ("mind bending", "t:surreal t:psychological"),
+    ("mindbending", "t:surreal t:psychological"),
+    ("trippy", "t:surreal t:dreamy"),
+    ("weird", "t:surreal t:experimental"),
+    ("strange", "t:surreal"),
+    ("twist", "t:mystery t:psychological"),
+    ("twisty", "t:mystery t:psychological"),
+    ("thought provoking", "t:philosophical t:introspective"),
+    ("deep", "t:philosophical"),
+    ("smart", "t:philosophical"),
+    ("beautiful", "t:atmospheric t:stylized"),
+    ("pretty", "t:stylized"),
+    ("gorgeous", "t:atmospheric t:stylized"),
+    ("vibes", "t:atmospheric"),
+    ("moody", "t:atmospheric t:dark"),
+    ("bleak", "t:dark t:tragic"),
+    ("grim", "t:dark t:gritty"),
+    ("brutal", "t:violent t:gritty"),
+    ("bloody", "t:violent"),
+    ("hype", "t:energetic t:epic"),
+    ("pump me up", "t:energetic t:aggressive"),
+    ("workout", "t:energetic t:aggressive"),
+    ("party", "t:energetic t:groovy"),
+    ("dance", "t:groovy t:energetic"),
+    ("road trip", "t:road-trip"),
+    ("driving", "t:road-trip t:energetic"),
+    ("late night", "t:noir t:atmospheric"),
+    ("night drive", "t:retro-synth t:noir"),
+    ("80s", "t:retro-synth t:nostalgic"),
+    ("retro", "t:nostalgic t:retro-synth"),
+    ("childhood", "t:nostalgic t:coming-of-age"),
+    ("date night", "t:romantic"),
+    ("love story", "t:romantic"),
+    ("friends", "t:friendship"),
+    ("with friends", "t:co-op t:multiplayer"),
+    ("couch", "t:co-op"),
+    ("together", "t:co-op"),
+    ("hard", "t:challenging"),
+    ("difficult", "t:challenging"),
+    ("easy", "t:relaxing"),
+    ("chill out", "t:relaxing"),
+    ("big", "t:epic"),
+    ("sprawling", "t:epic t:open-world"),
+    ("long", "t:epic"),
+    ("story rich", "t:narrative"),
+    ("story driven", "t:narrative"),
+    ("based on a true story", "t:true-story"),
+    ("real events", "t:true-story"),
+    ("aliens", "t:aliens"),
+    ("space", "t:space"),
+    ("robot", "t:robots"),
+    ("ghost", "t:supernatural"),
+    ("ghosts", "t:supernatural"),
+    ("witches", "t:magic t:supernatural"),
+    ("wizards", "t:magic"),
+    ("dragons", "t:mythic t:magic"),
+    ("knights", "t:medieval"),
+    ("pirates", "t:ocean"),
+    ("underwater", "t:ocean"),
+    ("forest", "t:nature"),
+    ("city", "t:urban"),
+    ("spy", "t:espionage"),
+    ("cops", "t:crime t:detective"),
+    ("murder", "t:crime t:mystery"),
+    ("whodunit", "t:mystery t:detective"),
+    ("courtroom", "t:political t:crime"),
+];
+
+/// Words that undo the tag right after them ("not scary", "no horror", "nothing sad").
+const NEGATIONS: &[&str] = &["not", "no", "nothing", "without", "isn't", "never"];
+
+/// Features from everyday words, minus any that are negated.
+fn everyday_features(text: &str) -> (Vec<String>, Vec<String>) {
+    let lower = format!(" {} ", text.to_lowercase().replace(['.', ',', '!', '?', ';'], " "));
+    let mut add: Vec<String> = vec![];
+    let mut remove: Vec<String> = vec![];
+    for (phrase, feats) in EVERYDAY {
+        let needle = format!(" {phrase} ");
+        let Some(pos) = lower.find(&needle) else { continue };
+        let before = lower[..pos].split_whitespace().last().unwrap_or("");
+        let target = if NEGATIONS.contains(&before) { &mut remove } else { &mut add };
+        for f in feats.split_whitespace() {
+            if !target.iter().any(|x| x == f) {
+                target.push(f.to_string());
+            }
+        }
+    }
+    (add, remove)
+}
+
+/// The parser: shared vocabulary, everyday words, media types, length and reference titles.
 pub fn parse_local(text: &str) -> VibeQuery {
     let like = references(text);
     // Don't read tags out of the reference title itself ("like Dark Souls" isn't a request for t:dark).
@@ -68,48 +199,34 @@ pub fn parse_local(text: &str) -> VibeQuery {
     for r in &like {
         without_refs = without_refs.replace(r.as_str(), " ");
     }
-    let features: Vec<String> = vocab::tags_in_text(&without_refs).into_iter().map(String::from).collect();
-    let lower = format!(" {} ", text.to_lowercase());
-    VibeQuery { media: media_in_text(text), short: lower.contains(" short ") || lower.contains(" quick ") || lower.contains(" bite sized ") || features.iter().any(|f| f == "t:short"), features, like }
-}
-
-/// Asks the local model for the same structure. Returns `None` if Ollama is off or the answer is unusable.
-pub async fn parse_llm(ctx: &Ctx, text: &str) -> Option<VibeQuery> {
-    let (base, st) = ai::ready(ctx).await?;
-    let model = st.chat_model?;
-    let tags: Vec<&str> = vocab::TAGS.iter().map(|t| t.0).collect();
-    let system = format!(
-        "You turn a request for something to watch, play or listen to into JSON. Reply with JSON only, in this shape: \
-{{\"media\": [\"movie\"|\"tv\"|\"game\"|\"album\"], \"tags\": [...], \"genres\": [...], \"short\": true|false, \"like\": [titles the request compares to]}}. \
-\"tags\" must come only from this list, choosing the 3 to 6 that best fit the mood and themes: {}. \
-\"genres\" are plain genre names such as sci-fi, horror, rpg, ambient, jazz. Leave \"media\" empty if the request doesn't say.",
-        tags.join(", ")
-    );
-    let raw = ai::generate(ctx, &base, &model, &system, text, true).await.ok()?;
-    let v: Value = serde_json::from_str(raw.trim()).ok()?;
-    let strings = |k: &str| v[k].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>()).unwrap_or_default();
-    let mut features: Vec<String> = vec![];
-    for t in strings("tags") {
-        let dashed = t.trim().to_lowercase().replace(' ', "-");
-        if tags.contains(&dashed.as_str()) {
-            features.push(format!("t:{dashed}"));
-        } else {
-            features.extend(vocab::map_term(&t).into_iter().map(String::from));
+    let mut features: Vec<String> = vocab::tags_in_text(&without_refs).into_iter().map(String::from).collect();
+    let (extra, negated) = everyday_features(&without_refs);
+    for f in extra {
+        if !features.contains(&f) {
+            features.push(f);
         }
     }
-    for g in strings("genres") {
-        features.extend(vocab::map_term(&g).into_iter().map(String::from));
+    // "Not scary": drop what was negated, including the vocabulary's own match for the word.
+    if !negated.is_empty() {
+        let lower = format!(" {} ", without_refs.to_lowercase());
+        for neg in NEGATIONS {
+            for word in lower.split(&format!(" {neg} ")).skip(1).filter_map(|rest| rest.split_whitespace().next()) {
+                for f in vocab::tags_in_text(word) {
+                    if let Some(i) = features.iter().position(|x| x == f) {
+                        features.remove(i);
+                    }
+                }
+            }
+        }
+        features.retain(|f| !negated.contains(f));
     }
-    features.dedup();
-    let q = VibeQuery { media: strings("media").iter().filter_map(|m| Media::parse(m)).filter(|m| *m != Media::Artist).collect(), features, short: v["short"] == true, like: strings("like") };
-    (!q.features.is_empty() || !q.like.is_empty()).then_some(q)
+    let lower = format!(" {} ", text.to_lowercase());
+    VibeQuery { media: media_in_text(text), short: lower.contains(" short ") || lower.contains(" quick ") || lower.contains(" bite sized ") || features.iter().any(|f| f == "t:short"), features, like }
 }
 
 #[derive(Debug, Serialize)]
 pub struct VibeResult {
     pub cards: Vec<Card>,
-    /// "ollama" or "tags": shown under the search box so it's clear which engine answered.
-    pub engine: &'static str,
     pub understood: Vec<String>,
     pub media: Vec<Media>,
     pub like: Vec<String>,
@@ -133,10 +250,7 @@ async fn reference_features(ctx: &Ctx, title: &str) -> Vec<(String, f64)> {
 
 pub async fn search(ctx: &Ctx, text: &str, limit: usize) -> Result<VibeResult> {
     let text = text.trim();
-    let (q, engine) = match parse_llm(ctx, text).await {
-        Some(q) => (q, "ollama"),
-        None => (parse_local(text), "tags"),
-    };
+    let q = parse_local(text);
     let mut wanted: HashMap<String, f64> = q.features.iter().map(|f| (f.clone(), 1.0)).collect();
     for title in &q.like {
         for (f, w) in reference_features(ctx, title).await {
@@ -167,7 +281,7 @@ pub async fn search(ctx: &Ctx, text: &str, limit: usize) -> Result<VibeResult> {
         fs.into_iter().take(8).map(|(f, _)| vocab::label(f)).collect()
     };
     if wanted.is_empty() {
-        return Ok(VibeResult { cards: vec![], engine, understood, media: q.media, like: q.like });
+        return Ok(VibeResult { cards: vec![], understood, media: q.media, like: q.like });
     }
 
     let conn = ctx.db.lock();
@@ -197,7 +311,7 @@ pub async fn search(ctx: &Ctx, text: &str, limit: usize) -> Result<VibeResult> {
     ranked.sort_by(|a, b| b.1.total_cmp(&a.1));
     let ids: Vec<i64> = ranked.into_iter().take(limit).map(|r| r.0).collect();
     let cards = store::cards_by_ids(&conn, &ids)?;
-    Ok(VibeResult { cards, engine, understood, media: q.media, like: q.like })
+    Ok(VibeResult { cards, understood, media: q.media, like: q.like })
 }
 
 #[cfg(test)]
@@ -212,6 +326,37 @@ mod tests {
         assert!(q.short);
         assert!(q.features.contains(&"t:cozy".to_string()));
         assert!(q.like.is_empty());
+    }
+
+    #[test]
+    fn everyday_words_are_understood_without_a_model() {
+        let q = parse_local("something scary but funny to watch with friends");
+        assert!(q.features.contains(&"g:horror".to_string()));
+        assert!(q.features.contains(&"t:funny".to_string()));
+        let q = parse_local("a sad movie that will make me cry");
+        assert_eq!(q.media, vec![Media::Movie]);
+        assert!(q.features.contains(&"t:tragic".to_string()));
+    }
+
+    #[test]
+    fn every_everyday_word_points_at_a_known_tag() {
+        for (phrase, feats) in EVERYDAY {
+            for f in feats.split_whitespace() {
+                if let Some(tag) = f.strip_prefix("t:") {
+                    assert!(vocab::TAGS.iter().any(|(t, _)| *t == tag), "{phrase} maps to unknown tag {tag}");
+                } else {
+                    assert!(f.starts_with("g:"), "{phrase} -> {f}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn negated_words_are_left_out() {
+        let q = parse_local("a cozy show, not scary");
+        assert!(q.features.contains(&"t:cozy".to_string()));
+        assert!(!q.features.contains(&"g:horror".to_string()));
+        assert!(!q.features.contains(&"t:tense".to_string()));
     }
 
     #[test]
@@ -246,13 +391,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn without_ollama_search_runs_on_tags() {
+    async fn search_runs_on_tags() {
         let t = ctx();
         let (cozy, _, _) = seed(&t);
-        t.net.on("localhost:11434", 500, "");
         t.net.set_offline(true);
         let r = search(&t.ctx, "a short cozy game for a rainy Sunday", 10).await.unwrap();
-        assert_eq!(r.engine, "tags");
         assert_eq!(r.cards.len(), 1, "only games, so the cozy film is left out");
         assert_eq!(r.cards[0].id, cozy);
         assert!(r.understood.iter().any(|u| u.contains("cozy")));
@@ -266,30 +409,5 @@ mod tests {
         let r = search(&t.ctx, "albums that sound like Blade Runner", 10).await.unwrap();
         assert_eq!(r.like, vec!["Blade Runner"]);
         assert_eq!(r.cards.first().map(|c| c.id), Some(synth), "the film's cyberpunk mood finds the synthwave album");
-    }
-
-    #[tokio::test]
-    async fn with_ollama_the_model_picks_the_tags() {
-        let t = ctx();
-        let (cozy, _, _) = seed(&t);
-        t.net.on("localhost:11434/api/tags", 200, r#"{"models":[{"name":"llama3.2:3b","details":{"family":"llama"}}]}"#);
-        t.net.on("localhost:11434/api/generate", 200, r#"{"response":"{\"media\":[\"game\"],\"tags\":[\"cozy\",\"relaxing\",\"not-a-real-tag\"],\"genres\":[\"simulation\"],\"short\":true,\"like\":[]}","done":true}"#);
-        let r = search(&t.ctx, "something gentle to unwind with after work", 10).await.unwrap();
-        assert_eq!(r.engine, "ollama");
-        assert_eq!(r.cards[0].id, cozy);
-        let sent: Value = serde_json::from_slice(&t.net.last("api/generate").unwrap().body.unwrap()).unwrap();
-        assert_eq!(sent["format"], "json");
-        assert_eq!(sent["stream"], false);
-    }
-
-    #[tokio::test]
-    async fn a_garbled_model_answer_falls_back_to_tags() {
-        let t = ctx();
-        seed(&t);
-        t.net.on("localhost:11434/api/tags", 200, r#"{"models":[{"name":"llama3.2:3b","details":{"family":"llama"}}]}"#);
-        t.net.on("localhost:11434/api/generate", 200, r#"{"response":"Sure! Here are some ideas...","done":true}"#);
-        let r = search(&t.ctx, "cozy games", 10).await.unwrap();
-        assert_eq!(r.engine, "tags");
-        assert!(!r.cards.is_empty());
     }
 }

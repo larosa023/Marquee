@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
 import { api, inTauri, openUrl } from '@/lib/api';
 import { ago } from '@/lib/format';
-import { prettyCombo } from '@/lib/hotkeys';
+import { SHORTCUTS, prettyCombo } from '@/lib/hotkeys';
 import type { Notification } from '@/lib/types';
 import { EMPTY, useApp } from '@/state/app';
 import { Icon, type IconName } from '@/ui/icons';
@@ -14,6 +14,7 @@ import { Button, IconButton, Kbd, cx } from '@/ui/primitives';
 export const NAV: { path: string; label: string; icon: IconName }[] = [
   { path: '/home', label: 'Home', icon: 'home' },
   { path: '/for-you', label: 'For You', icon: 'sparkles' },
+  { path: '/discover', label: 'Discover', icon: 'compass' },
   { path: '/calendar', label: 'Calendar', icon: 'calendar' },
   { path: '/movies', label: 'Movies', icon: 'film' },
   { path: '/tv', label: 'TV', icon: 'tv' },
@@ -75,7 +76,8 @@ export function Sidebar() {
         {!collapsed && <span className="display text-[17px] font-bold tracking-tight">Marquee</span>}
       </div>
       <ul className="flex-1 space-y-0.5 overflow-y-auto overflow-x-hidden px-2.5 py-2">
-        {NAV.map((n, i) => {
+        {NAV.map((n) => {
+          const combo = SHORTCUTS.find((s) => s.id === n.path.slice(1))?.combo;
           const active = !item && (path === n.path || path.startsWith(`${n.path}/`));
           return (
             <li key={n.path}>
@@ -84,7 +86,7 @@ export function Sidebar() {
                 type="button"
                 onClick={() => navigate(n.path)}
                 aria-current={active ? 'page' : undefined}
-                title={collapsed ? `${n.label} (Ctrl+${i + 1})` : undefined}
+                title={collapsed ? (combo ? `${n.label} (${combo})` : n.label) : undefined}
                 className={cx('relative flex h-10 w-full items-center gap-3 rounded-control px-3 text-left font-medium transition-colors', active ? 'text-text' : 'text-subtext hover:bg-hover/70 hover:text-text')}
               >
                 {active && <motion.span layoutId="nav-active" className="absolute inset-0 rounded-control bg-strong" transition={{ type: 'spring', stiffness: 520, damping: 40 }} />}

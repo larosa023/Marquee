@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '@/state/app';
+import { DrawnCheck, UndoRing } from './anim';
 import { Icon, type IconName } from './icons';
 import { IconButton, cx } from './primitives';
 
@@ -214,17 +215,18 @@ export function Toasts() {
       <AnimatePresence>
         {toasts.map((t) => (
           <motion.div key={t.id} layout initial={{ opacity: 0, y: 24, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 12, scale: 0.96 }} transition={{ type: 'spring', stiffness: 460, damping: 34 }} className="panel pointer-events-auto flex max-w-xl items-center gap-3 py-2.5 pl-3.5 pr-2">
-            <Icon name={t.kind === 'good' ? 'check' : t.kind === 'bad' ? 'alert' : 'info'} size={17} className={t.kind === 'good' ? 'text-good' : t.kind === 'bad' ? 'text-bad' : 'text-accent'} />
+            {t.kind === 'good' ? <DrawnCheck size={20} className="shrink-0 text-good" /> : <Icon name={t.kind === 'bad' ? 'alert' : 'info'} size={17} className={t.kind === 'bad' ? 'text-bad' : 'text-accent'} />}
             <span className="min-w-0 flex-1">{t.text}</span>
             {t.action && (
               <button
                 type="button"
-                className="rounded-control px-2.5 py-1 font-semibold text-accent hover:bg-hover"
+                className="inline-flex items-center gap-1.5 rounded-control px-2 py-1 font-semibold text-accent hover:bg-hover"
                 onClick={() => {
                   t.action?.run();
                   dismiss(t.id);
                 }}
               >
+                <UndoRing seconds={9} size={18} />
                 {t.action.label}
               </button>
             )}

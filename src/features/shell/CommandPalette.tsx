@@ -132,7 +132,6 @@ export function CommandPalette() {
       ['streaming', 'Streaming services'],
       ['notifications', 'Notifications'],
       ['appearance', 'Appearance'],
-      ['ai', 'AI'],
       ['storage', 'Storage'],
       ['backup', 'Backup & Restore'],
       ['updates', 'Updates'],

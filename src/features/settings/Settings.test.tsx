@@ -10,7 +10,7 @@ describe('Settings', () => {
     await boot();
     renderApp(<Settings section="notifications" />);
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-    for (const name of ['General', 'Connections', 'API keys', 'Taste', 'Streaming services', 'Notifications', 'Appearance', 'AI', 'Storage', 'Backup & Restore', 'Updates', 'Keyboard shortcuts', 'About']) {
+    for (const name of ['General', 'Connections', 'API keys', 'Taste', 'Streaming services', 'Notifications', 'Appearance', 'Storage', 'Backup & Restore', 'Updates', 'Keyboard shortcuts', 'About']) {
       expect(within(nav).getByRole('button', { name })).toBeInTheDocument();
     }
     expect(within(nav).getByRole('button', { name: 'Notifications' })).toHaveAttribute('aria-current', 'page');

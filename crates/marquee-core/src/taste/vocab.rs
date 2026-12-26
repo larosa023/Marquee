@@ -837,7 +837,7 @@ pub fn features_for(d: &ItemDraft) -> BTreeMap<String, f64> {
 }
 
 /// Finds shared tags mentioned in free text ("a short cozy game for a rainy Sunday").
-/// Used by vibe search when Ollama is off.
+/// Used by vibe search.
 pub fn tags_in_text(text: &str) -> Vec<&'static str> {
     let n = format!(" {} ", normalize(text));
     let mut found: Vec<&'static str> = Vec::new();

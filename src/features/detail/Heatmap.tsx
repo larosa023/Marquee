@@ -1,6 +1,7 @@
 // Episode ratings as a grid: one column per season, one cell per episode, coloured from weak to great.
 // Colour is never the only signal: every cell carries its number and a full label.
 import { useState } from 'react';
+import { HScroll } from '@/ui/HScroll';
 import { longDate } from '@/lib/format';
 
 interface Episode {
@@ -27,7 +28,7 @@ export function Heatmap({ seasons }: { seasons: Episode[][] }) {
   const longest = Math.max(...shown.map((s) => s.length));
   return (
     <div className="max-w-full">
-      <div className="no-scrollbar overflow-x-auto pb-1">
+      <HScroll label="Episode ratings" className="pb-1">
         <table className="tnum border-separate border-spacing-1" aria-label="Episode ratings by season">
           <thead>
             <tr>
@@ -70,7 +71,7 @@ export function Heatmap({ seasons }: { seasons: Episode[][] }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </HScroll>
       <div className="mt-3 flex min-h-10 flex-wrap items-center justify-between gap-x-6 gap-y-2 text-[13px]" aria-live="polite">
         {active ? (
           <p className="text-subtext">

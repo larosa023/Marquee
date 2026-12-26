@@ -62,7 +62,6 @@ export default function Search({ initial }: { initial: string }) {
   const navigate = useApp((s) => s.navigate);
   const openItem = useApp((s) => s.openItem);
   const itemOpen = useApp((s) => s.item != null);
-  const aiOn = useApp((s) => s.boot?.settings['ai']?.enabled !== false);
   const [recent, setRecent] = useSetting<string[]>('search.recent', []);
   const startsVibe = initial.startsWith('vibe:');
   const [mode, setMode] = useState<'titles' | 'vibe'>(startsVibe ? 'vibe' : 'titles');
@@ -91,8 +90,7 @@ export default function Search({ initial }: { initial: string }) {
 
   const local = useQuery({ queryKey: ['search', 'local', q], queryFn: () => api<{ cards: Card[]; lists: { id: number; name: string }[] }>('search.local', { query: q }), enabled: mode === 'titles' && q.length >= 2, placeholderData: keepPreviousData, staleTime: 5_000 });
   const remote = useQuery({ queryKey: ['search', 'catalog', debounced, media ?? 'all'], queryFn: () => api<{ cards: Card[]; offline: boolean }>('search', { query: debounced, media }), enabled: mode === 'titles' && debounced.length >= 2, placeholderData: keepPreviousData, staleTime: 60_000 });
-  const vibe = useQuery({ queryKey: ['search', 'vibe', submitted], queryFn: () => api<{ cards: Card[]; engine: 'ollama' | 'tags'; understood: string[]; media: Media[]; like: string[] }>('vibe', { query: submitted }), enabled: mode === 'vibe' && submitted.length >= 3, staleTime: 5 * 60_000, retry: false });
-  const ai = useQuery({ queryKey: ['ai.status'], queryFn: () => api<{ enabled: boolean; running: boolean; chat_model: string | null }>('ai.status'), enabled: mode === 'vibe', staleTime: 60_000 });
+  const vibe = useQuery({ queryKey: ['search', 'vibe', submitted], queryFn: () => api<{ cards: Card[]; understood: string[]; media: Media[]; like: string[] }>('vibe', { query: submitted }), enabled: mode === 'vibe' && submitted.length >= 3, staleTime: 5 * 60_000, retry: false });
 
   const remember = (term: string) => {
     const t = term.trim();
@@ -206,8 +204,8 @@ export default function Search({ initial }: { initial: string }) {
 
       {mode === 'vibe' && (
         <p className="mt-2 flex flex-wrap items-center gap-x-2 text-[12px] text-faint">
-          <Icon name={ai.data?.running && aiOn ? 'cpu' : 'tag'} size={13} />
-          {ai.data?.running && aiOn ? `Understood by ${ai.data.chat_model ?? 'your local model'} through Ollama, on this PC. Nothing is sent anywhere.` : 'Matched by mood and theme tags. Start Ollama and Marquee will understand full sentences, still entirely on this PC.'}
+          <Icon name="tag" size={13} />
+          Matched by mood, theme and genre words, and by any title you name ("like Arrival"). Everything runs on this PC.
         </p>
       )}
 
@@ -380,7 +378,7 @@ export default function Search({ initial }: { initial: string }) {
                     </span>
                   ))}
                   <span className="tnum ml-auto text-faint">
-                    {vibe.data.cards.length} {noun(vibe.data.cards.length, 'match', 'matches')} · {vibe.data.engine === 'ollama' ? 'local AI' : 'tag matching'}
+                    {vibe.data.cards.length} {noun(vibe.data.cards.length, 'match', 'matches')}
                   </span>
                 </div>
                 {vibe.data.cards.length === 0 ? (
