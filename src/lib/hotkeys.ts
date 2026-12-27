@@ -19,6 +19,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: 'home', label: 'Home', combo: 'Ctrl+1' },
   { id: 'for-you', label: 'For You', combo: 'Ctrl+2' },
   { id: 'discover', label: 'Discover', combo: 'Ctrl+D' },
+  { id: 'pick', label: 'Pick for me', combo: 'Ctrl+G' },
   { id: 'calendar', label: 'Calendar', combo: 'Ctrl+3' },
   { id: 'movies', label: 'Movies', combo: 'Ctrl+4' },
   { id: 'tv', label: 'TV', combo: 'Ctrl+5' },

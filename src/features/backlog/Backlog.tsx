@@ -158,7 +158,7 @@ function BacklogRow({ card, index }: { card: Card; index: number }) {
   const price = card.meta?.price?.text as string | undefined;
   const out = !card.release_date || card.release_date <= new Date().toISOString().slice(0, 10);
   return (
-    <li className="group flex items-center gap-4 rounded-control px-2 py-2 transition-colors hover:bg-hover">
+    <li className="cv-row group flex items-center gap-4 rounded-control px-2 py-2 transition-colors hover:bg-hover">
       <span className="tnum w-6 shrink-0 text-right text-[13px] text-faint">{index + 1}</span>
       <button type="button" className="w-12 shrink-0 overflow-hidden rounded-md" onClick={() => openItem(card.id, 'backlog')} aria-label={`Open ${card.title}`} tabIndex={-1}>
         <Art card={card} className="aspect-2/3 w-full" />

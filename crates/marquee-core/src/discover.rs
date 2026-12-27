@@ -19,23 +19,45 @@ fn t(s: &str) -> Sql {
     Sql::Text(s.to_string())
 }
 
-/// The Discover screen: a shelf of top picks, mood tiles, "because you loved" rows, the people
-/// you keep coming back to, hidden gems and something different. Empty sections are left out.
+/// Keeps a title from showing up in more than one section of the screen.
+#[derive(Default)]
+struct Used(std::collections::HashSet<i64>);
+
+impl Used {
+    /// The first `n` cards not shown yet, which are then marked as shown.
+    fn take(&mut self, cards: Vec<Card>, n: usize) -> Vec<Card> {
+        let out: Vec<Card> = cards.into_iter().filter(|c| !self.0.contains(&c.id)).take(n).collect();
+        self.0.extend(out.iter().map(|c| c.id));
+        out
+    }
+}
+
+/// The Discover screen: a shelf of top picks, fresh releases, mood tiles, "because you loved"
+/// rows, your moods in a medium you haven't tried them in, the people you keep coming back to,
+/// hidden gems, something different and older titles. A title appears in one section only, and
+/// empty sections are left out.
 pub fn overview(ctx: &Ctx) -> Result<Value> {
     let personal = has_taste(ctx);
     let today = today();
     let lambda = diversity(ctx);
     let best = if personal { "s.score DESC, i.popularity DESC" } else { "i.popularity DESC" };
+    let mut used = Used::default();
 
-    // The 3D shelf at the top: released, unseen, with artwork.
-    let pool = query_cards(ctx, &format!("{VISIBLE} AND i.poster IS NOT NULL AND (i.release_date IS NULL OR i.release_date <= ?) AND {NOT_DONE}"), &[t(&today)], best, 48, 0)?;
-    let shelf = spread(ctx, pool, 12, lambda.max(0.5))?;
+    // The 3D shelf at the top: released, unseen, with artwork, mixed across media.
+    let pool = query_cards(ctx, &format!("{VISIBLE} AND i.poster IS NOT NULL AND (i.release_date IS NULL OR i.release_date <= ?) AND {NOT_DONE}"), &[t(&today)], best, 60, 0)?;
+    let shelf = used.take(spread(ctx, pool, 24, lambda.max(0.5))?, 12);
+
+    // Just out: the last three weeks' releases that fit you.
+    let fresh = query_cards(ctx, &format!("{VISIBLE} AND i.release_date BETWEEN ? AND ? AND {NOT_DONE}{}", if personal { " AND s.match_pct >= 60" } else { "" }), &[t(&days_from_today(-21)), t(&today)], best, 80, 0)?;
+    let fresh = used.take(spread(ctx, fresh, 40, lambda)?, 20);
 
     let moods = moods(ctx, 18)?;
-    let because = if personal { because(ctx, 4)? } else { vec![] };
+    let because = if personal { because(ctx, 4, &mut used)? } else { vec![] };
+    let crossover = if personal { crossover(ctx, 3, &mut used)? } else { vec![] };
     let people = if personal { people(ctx, 14)? } else { vec![] };
 
-    // Hidden gems: strong matches among the less popular 60% of each medium.
+    // Hidden gems: strong matches among the less popular 60% of each medium, that rate well
+    // where there's a rating.
     let gems = if personal {
         let mut cutoffs = vec![];
         {
@@ -45,34 +67,88 @@ pub fn overview(ctx: &Ctx) -> Result<Value> {
                 cutoffs.push(format!("WHEN '{}' THEN {}", m.as_str(), if cut.is_finite() && cut < 1e12 { cut } else { 1e12 }));
             }
         }
-        let list = query_cards(ctx, &format!("{VISIBLE} AND s.match_pct >= 70 AND {NOT_DONE} AND i.popularity <= CASE i.media {} ELSE 1e12 END", cutoffs.join(" ")), &[], "s.score DESC", 80, 0)?;
-        spread(ctx, list, 20, lambda.max(0.45))?
+        let list = query_cards(ctx, &format!("{VISIBLE} AND s.match_pct >= 70 AND {NOT_DONE} AND (i.rating IS NULL OR i.rating >= 6.6) AND i.popularity <= CASE i.media {} ELSE 1e12 END", cutoffs.join(" ")), &[], "s.score DESC", 100, 0)?;
+        used.take(spread(ctx, list, 40, lambda.max(0.45))?, 20)
     } else {
         vec![]
     };
 
     // Something different: well-liked titles that sit in the middle of your taste, not the top.
     let different = if personal {
-        let list = query_cards(ctx, &format!("{VISIBLE} AND s.match_pct BETWEEN 40 AND 66 AND i.rating >= 7.2 AND {NOT_DONE}"), &[], "i.rating DESC, i.popularity DESC", 80, 0)?;
-        spread(ctx, list, 20, 0.7)?
+        let list = query_cards(ctx, &format!("{VISIBLE} AND s.match_pct BETWEEN 40 AND 66 AND i.rating >= 7.2 AND {NOT_DONE}"), &[], "i.rating DESC, i.popularity DESC", 100, 0)?;
+        used.take(spread(ctx, list, 40, 0.7)?, 20)
     } else {
         vec![]
     };
 
     // From the archive: older titles (five years and up) that fit.
-    let archive = query_cards(ctx, &format!("{VISIBLE} AND i.release_date < ? AND {NOT_DONE}"), &[t(&days_from_today(-5 * 365))], best, 60, 0)?;
-    let archive = spread(ctx, archive, 20, lambda)?;
+    let archive = query_cards(ctx, &format!("{VISIBLE} AND i.release_date < ? AND {NOT_DONE}"), &[t(&days_from_today(-5 * 365))], best, 80, 0)?;
+    let archive = used.take(spread(ctx, archive, 40, lambda)?, 20);
 
     Ok(json!({
         "personal": personal,
         "shelf": shelf,
+        "fresh": fresh,
         "moods": moods,
         "because": because,
+        "crossover": crossover,
         "people": people,
         "gems": gems,
         "different": different,
         "archive": archive,
     }))
+}
+
+/// Your favourite moods in the medium where you've explored them least: if you love melancholy
+/// films and have never played a melancholy game, here are some.
+fn crossover(ctx: &Ctx, rows: usize, used: &mut Used) -> Result<Vec<Value>> {
+    let top: Vec<String> = {
+        let conn = ctx.db.lock();
+        let mut stmt = conn.prepare("SELECT feature FROM taste_profile WHERE feature LIKE 't:%' AND feature NOT IN ('t:short', 't:anime') AND weight > 0 ORDER BY weight DESC LIMIT 8")?;
+        let rows = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        rows
+    };
+    let mut out = vec![];
+    let mut media_used: Vec<Media> = vec![];
+    for feature in top {
+        if out.len() >= rows {
+            break;
+        }
+        // How much of this mood you've done in each medium.
+        let done: std::collections::HashMap<String, i64> = {
+            let conn = ctx.db.lock();
+            let mut stmt = conn.prepare(&format!("SELECT i.media, count(*) FROM item_features f JOIN items i ON i.id = f.item_id WHERE f.feature = ?1 AND NOT {NOT_DONE} GROUP BY i.media"))?;
+            let rows = stmt.query_map([&feature], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?.collect::<rusqlite::Result<_>>()?;
+            rows
+        };
+        let total: i64 = done.values().sum();
+        if total < 2 {
+            continue;
+        }
+        // The least explored medium that has enough to show, not already used by another row.
+        let mut media: Vec<Media> = Media::FEED.into_iter().filter(|m| !media_used.contains(m)).collect();
+        media.sort_by_key(|m| done.get(m.as_str()).copied().unwrap_or(0));
+        for m in media {
+            if done.get(m.as_str()).copied().unwrap_or(0) * 4 > total {
+                break; // You already do this mood plenty in every medium left.
+            }
+            let list = query_cards(
+                ctx,
+                &format!("{VISIBLE} AND i.media = ? AND {NOT_DONE} AND EXISTS (SELECT 1 FROM item_features x WHERE x.item_id = i.id AND x.feature = ?)"),
+                &[t(m.as_str()), t(&feature)],
+                "s.score DESC, i.popularity DESC",
+                40,
+                0,
+            )?;
+            let cards = used.take(list, 18);
+            if cards.len() >= 6 {
+                media_used.push(m);
+                out.push(json!({ "feature": feature, "label": vocab::label(&feature), "media": m, "cards": cards }));
+                break;
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Mood and theme tags with enough unseen titles, the ones you like first, each with a few covers.
@@ -90,9 +166,14 @@ pub fn moods(ctx: &Ctx, limit: usize) -> Result<Vec<Value>> {
         rows
     };
     let mut out = vec![];
+    // Each tile shows covers of its own, not the same three hits on every tile.
+    let mut shown: std::collections::HashSet<i64> = Default::default();
     for (feature, count, weight) in rows {
-        let covers =
-            query_cards(ctx, &format!("{VISIBLE} AND i.poster IS NOT NULL AND {NOT_DONE} AND EXISTS (SELECT 1 FROM item_features x WHERE x.item_id = i.id AND x.feature = ?)"), &[t(&feature)], "s.score DESC, i.popularity DESC", 3, 0)?;
+        let candidates =
+            query_cards(ctx, &format!("{VISIBLE} AND i.poster IS NOT NULL AND {NOT_DONE} AND EXISTS (SELECT 1 FROM item_features x WHERE x.item_id = i.id AND x.feature = ?)"), &[t(&feature)], "s.score DESC, i.popularity DESC", 12, 0)?;
+        let (fresh, repeat): (Vec<Card>, Vec<Card>) = candidates.into_iter().partition(|c| !shown.contains(&c.id));
+        let covers: Vec<Card> = fresh.into_iter().chain(repeat).take(3).collect();
+        shown.extend(covers.iter().map(|c| c.id));
         out.push(json!({
             "feature": feature,
             "label": vocab::label(&feature),
@@ -105,25 +186,36 @@ pub fn moods(ctx: &Ctx, limit: usize) -> Result<Vec<Value>> {
 }
 
 /// "Because you loved X": the titles most like your recent favourites, one row per favourite.
-fn because(ctx: &Ctx, rows: usize) -> Result<Vec<Value>> {
-    let seeds: Vec<i64> = {
+fn because(ctx: &Ctx, rows: usize, used: &mut Used) -> Result<Vec<Value>> {
+    let recent: Vec<(i64, String)> = {
         let conn = ctx.db.lock();
         let mut stmt = conn.prepare(
-            "SELECT e.item_id FROM user_events e JOIN items i ON i.id = e.item_id
+            "SELECT e.item_id, i.media FROM user_events e JOIN items i ON i.id = e.item_id
              WHERE i.media != 'artist' AND ((e.kind = 'rating' AND e.value >= 4) OR e.kind = 'like')
-             GROUP BY e.item_id ORDER BY max(e.at) DESC LIMIT 24",
+             GROUP BY e.item_id ORDER BY max(e.at) DESC LIMIT 30",
         )?;
-        let rows = stmt.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
         rows
     };
+    // Take favourites from different media in turn, so the rows aren't all films.
+    let mut seeds: Vec<i64> = vec![];
+    let mut by_media: Vec<Vec<i64>> = Media::FEED.iter().map(|m| recent.iter().filter(|(_, x)| x == m.as_str()).map(|(id, _)| *id).collect()).collect();
+    by_media.sort_by_key(|v| std::cmp::Reverse(v.len()));
+    let longest = by_media.iter().map(Vec::len).max().unwrap_or(0);
+    for i in 0..longest {
+        for list in &by_media {
+            if let Some(id) = list.get(i) {
+                seeds.push(*id);
+            }
+        }
+    }
     let mut out = vec![];
-    let mut used: std::collections::HashSet<i64> = Default::default();
     for seed in seeds {
         if out.len() >= rows {
             break;
         }
         let ids = like(ctx, seed, 40)?;
-        let fresh: Vec<i64> = ids.into_iter().filter(|id| !used.contains(id)).collect();
+        let fresh: Vec<i64> = ids.into_iter().filter(|id| !used.0.contains(id)).collect();
         if fresh.len() < 6 {
             continue;
         }
@@ -135,7 +227,7 @@ fn because(ctx: &Ctx, rows: usize) -> Result<Vec<Value>> {
         if cards.len() < 6 {
             continue;
         }
-        used.extend(cards.iter().map(|c| c.id));
+        used.0.extend(cards.iter().map(|c| c.id));
         let seed_card = store::cards_by_ids(&ctx.db.lock(), &[seed])?.into_iter().next();
         if let Some(seed_card) = seed_card {
             out.push(json!({ "seed": seed_card, "cards": cards }));
@@ -176,9 +268,9 @@ fn people(ctx: &Ctx, limit: usize) -> Result<Vec<Value>> {
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
         rows
     };
-    let mut out = vec![];
+    let mut found: Vec<(bool, bool, f64, Value)> = vec![];
     for (feature, weight) in candidates {
-        if out.len() >= limit {
+        if found.len() >= limit * 3 {
             break;
         }
         let who = identify(ctx, &feature)?;
@@ -186,9 +278,12 @@ fn people(ctx: &Ctx, limit: usize) -> Result<Vec<Value>> {
         if who.total < 2 {
             continue;
         }
-        out.push(json!({ "feature": feature, "name": who.name, "role": who.role, "photo": who.photo, "total": who.total, "unseen": who.unseen, "poster": who.poster, "weight": weight }));
+        // People with something new to you come first, and people before companies.
+        let company = matches!(who.role.as_str(), "studio" | "network" | "label" | "publisher");
+        found.push((who.unseen == 0, company, -weight, json!({ "feature": feature, "name": who.name, "role": who.role, "photo": who.photo, "total": who.total, "unseen": who.unseen, "poster": who.poster, "weight": weight })));
     }
-    Ok(out)
+    found.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.total_cmp(&b.2)));
+    Ok(found.into_iter().take(limit).map(|f| f.3).collect())
 }
 
 struct Who {
@@ -366,6 +461,49 @@ mod tests {
         assert_eq!(page["rated"], 1);
         assert_eq!(page["average"], 5.0);
         assert_eq!(page["by_media"]["movie"], 4);
+    }
+
+    #[tokio::test]
+    async fn your_moods_show_up_in_a_medium_you_havent_tried_them_in_and_nothing_repeats() {
+        let t = ctx();
+        let mut loved = vec![];
+        {
+            let conn = t.ctx.db.lock();
+            for i in 0..4 {
+                let mut d = ItemDraft::new(Media::Movie, format!("Sad Film {i}")).id("test", 100 + i);
+                d.tags = vec!["melancholic".into()];
+                d.release_date = Some(days_from_today(-400));
+                d.poster = Some(format!("https://example.test/f{i}.jpg"));
+                loved.push(store::upsert_item(&conn, &d).unwrap());
+            }
+            // Plenty, so the shelf at the top doesn't take them all.
+            for i in 0..30 {
+                let mut d = ItemDraft::new(Media::Album, format!("Sad Album {i}")).id("test", 200 + i);
+                d.tags = vec!["melancholic".into()];
+                d.release_date = Some(days_from_today(-100 - i as i64));
+                d.poster = Some(format!("https://example.test/a{i}.jpg"));
+                store::upsert_item(&conn, &d).unwrap();
+            }
+            for id in &loved {
+                conn.execute("INSERT INTO user_events (item_id, source, kind, value, at) VALUES (?1, 'marquee', 'rating', 5, '2026-01-01T00:00:00Z')", [id]).unwrap();
+                conn.execute("INSERT INTO user_events (item_id, source, kind, value, at) VALUES (?1, 'marquee', 'watched', 1, '2026-01-01T00:00:00Z')", [id]).unwrap();
+            }
+        }
+        crate::sync::rescore(&t.ctx).unwrap();
+        let v = overview(&t.ctx).unwrap();
+        let cross = v["crossover"].as_array().unwrap();
+        assert!(!cross.is_empty(), "melancholy is loved in films and untried in music: {v}");
+        assert_eq!(cross[0]["media"], "album");
+        // A title appears in one section at most.
+        let mut ids = vec![];
+        for key in ["shelf", "fresh", "gems", "different", "archive"] {
+            ids.extend(v[key].as_array().unwrap().iter().map(|c| c["id"].as_i64().unwrap()));
+        }
+        for row in v["because"].as_array().unwrap().iter().chain(cross) {
+            ids.extend(row["cards"].as_array().unwrap().iter().map(|c| c["id"].as_i64().unwrap()));
+        }
+        let unique: std::collections::HashSet<_> = ids.iter().collect();
+        assert_eq!(unique.len(), ids.len(), "no title in two sections");
     }
 
     #[test]

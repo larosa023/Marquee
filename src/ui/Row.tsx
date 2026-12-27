@@ -14,6 +14,30 @@ interface RowProps {
   action?: ReactNode;
 }
 
+// Rows waiting to be built while the app is idle, one per idle moment, so a long page is fully
+// built shortly after it opens without any one frame doing it all.
+const idleQueue: (() => void)[] = [];
+let idleScheduled = false;
+const idle: (cb: () => void) => void = (cb) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(cb, { timeout: 1500 }) : setTimeout(cb, 50));
+function runIdle() {
+  idleScheduled = false;
+  idleQueue.shift()?.();
+  if (idleQueue.length) scheduleIdle();
+}
+function scheduleIdle() {
+  if (idleScheduled) return;
+  idleScheduled = true;
+  idle(runIdle);
+}
+function whenIdle(cb: () => void): () => void {
+  idleQueue.push(cb);
+  scheduleIdle();
+  return () => {
+    const i = idleQueue.indexOf(cb);
+    if (i >= 0) idleQueue.splice(i, 1);
+  };
+}
+
 export function Row({ id, title, subtitle, cards, onContext, action }: RowProps) {
   const viewport = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
@@ -21,6 +45,33 @@ export function Row({ id, title, subtitle, cards, onContext, action }: RowProps)
   const [max, setMax] = useState(0);
   const [pos, setPos] = useState(0);
   const dragged = useRef(false);
+
+  // A row's cards are made when it comes within a couple of screens, or in a quiet moment after
+  // the page opens, whichever is first: a page of ten rows used to build two hundred cards before
+  // showing anything. The first ten come at once, the rest a frame later.
+  const section = useRef<HTMLElement>(null);
+  const [near, setNear] = useState(false);
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    const el = section.current;
+    if (!el || near) return;
+    if (typeof IntersectionObserver === 'undefined') return setNear(true);
+    const root = el.closest<HTMLElement>('#main, .detail-scroller');
+    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setNear(true), { root, rootMargin: '900px 0px 900px 0px' });
+    io.observe(el);
+    // Rows further down are built anyway once the app has a quiet moment.
+    const cancel = whenIdle(() => setNear(true));
+    return () => {
+      io.disconnect();
+      cancel();
+    };
+  }, [near]);
+  useEffect(() => {
+    if (!near || all) return;
+    const frame = requestAnimationFrame(() => setAll(true));
+    return () => cancelAnimationFrame(frame);
+  }, [near, all]);
+  const shown = !near ? [] : all ? cards : cards.slice(0, 10);
 
   useLayoutEffect(() => {
     const measure = () => {
@@ -34,7 +85,7 @@ export function Row({ id, title, subtitle, cards, onContext, action }: RowProps)
     if (viewport.current) ro.observe(viewport.current);
     if (track.current) ro.observe(track.current);
     return () => ro.disconnect();
-  }, [cards.length, x]);
+  }, [cards.length, shown.length, x]);
 
   useEffect(() => x.on('change', (v) => setPos(-v)), [x]);
 
@@ -82,7 +133,7 @@ export function Row({ id, title, subtitle, cards, onContext, action }: RowProps)
   };
 
   return (
-    <section aria-label={title} className="mb-9">
+    <section ref={section} aria-label={title} className="mb-9">
       <div className="mb-3 flex items-end justify-between gap-4 px-(--pad)">
         <div className="min-w-0">
           <h2 className="text-[19px] font-semibold">{title}</h2>
@@ -117,9 +168,10 @@ export function Row({ id, title, subtitle, cards, onContext, action }: RowProps)
           viewport={{ once: true, margin: '120px' }}
           variants={{ show: { transition: { staggerChildren: 0.035 } } }}
         >
-          {cards.map((c) => (
+          {shown.map((c) => (
             <PosterCard key={c.id} card={c} origin={id} onContext={onContext} />
           ))}
+          {!near && <div aria-hidden="true" style={{ height: 'calc(var(--card-w) * 1.5 + 62px)', width: 1 }} />}
         </motion.div>
       </div>
     </section>

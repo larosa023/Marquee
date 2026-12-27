@@ -198,11 +198,32 @@ html[data-backdrop='none'] .glass {
   box-shadow: 0 8px 24px rgb(0 0 0 / calc(var(--shadow) * 0.45));
 }
 
-/* While a page is moving (the main page or a title's page), cards ignore the pointer: posters
-   sliding under a still mouse would each start a hover lift and glow, which made scrolling stutter. */
-html[data-scrolling] [data-card],
-html[data-scrolling] .hover-lift {
+/* While a page is moving (the main page or a title's page), nothing on it reacts to the pointer:
+   cards, rows and buttons sliding under a still mouse would each start a hover effect, which made
+   scrolling drop frames. */
+#main[data-scrolling] > *,
+.detail-scroller[data-scrolling] > * {
   pointer-events: none;
+}
+/* A soft, blurred copy of some art behind a panel. Drawn tiny and stretched on the graphics card,
+   which smooths it into a blur for free: a real blur filter over a whole panel made pages that
+   carry one (Discover's shelf) drop frames while scrolling. */
+.soft-art {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 5%;
+  height: 5%;
+  object-fit: cover;
+  transform: scale(20);
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+/* Long lists draw only the rows near the screen. */
+.cv-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 68px;
 }
 
 /* A title page's backdrop: drifts down a little (so it moves slower than the page), grows and

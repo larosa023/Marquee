@@ -91,7 +91,7 @@ export function Art({ card, className, eager, large }: { card: Pick<CardData, 't
         {/* A soft copy of the cover fills any space around it. Only on large art (a title's page):
             in a grid the cover fills its square box, and a blur under every cover made the
             Music grid stutter while scrolling. */}
-        {large && <img src={src} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-150 object-cover opacity-60 blur-xl" loading="lazy" />}
+        {large && <img src={src} alt="" aria-hidden="true" className="soft-art opacity-60" loading="lazy" />}
         {!loaded && <div className="absolute inset-0 bg-strong/60" aria-hidden="true" />}
         <img
           ref={ref}
@@ -271,10 +271,26 @@ export function CardSkeleton({ width }: { width?: number | string }) {
 }
 
 /** A responsive grid of cards with a staggered entrance. */
+/** Cards drawn in the first frame; the rest follow a dozen per frame, so no frame does too much. */
+const FIRST_BATCH = 24;
+const BATCH = 12;
+
 export function CardGrid({ cards, origin, onContext, showWhy }: { cards: CardData[]; origin: string; onContext?: PosterCardProps['onContext']; showWhy?: boolean }) {
+  const [count, setCount] = useState(() => Math.min(cards.length, FIRST_BATCH));
+  // A new list (other filters) starts over; more of the same list (the next page) keeps going.
+  const [first, setFirst] = useState(cards[0]?.id);
+  if (cards[0]?.id !== first) {
+    setFirst(cards[0]?.id);
+    setCount(Math.min(cards.length, FIRST_BATCH));
+  }
+  useEffect(() => {
+    if (count >= cards.length) return;
+    const frame = requestAnimationFrame(() => setCount((n) => Math.min(cards.length, n + BATCH)));
+    return () => cancelAnimationFrame(frame);
+  }, [count, cards.length]);
   return (
     <motion.div initial="hidden" animate="show" variants={{ show: { transition: { staggerChildren: 0.018 } } }} className="grid gap-x-(--gap) gap-y-7 px-(--pad)" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(var(--card-w), 1fr))' }}>
-      {cards.map((c) => (
+      {cards.slice(0, Math.max(count, Math.min(cards.length, FIRST_BATCH))).map((c) => (
         <PosterCard key={c.id} card={c} origin={origin} onContext={onContext} width="100%" showWhy={showWhy} />
       ))}
     </motion.div>

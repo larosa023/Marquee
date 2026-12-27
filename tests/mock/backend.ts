@@ -198,7 +198,9 @@ export function createBackend(options: MockOptions = (globalThis as any).__MOCK_
           personal: hasTaste,
           shelf: cards.filter((c) => !c.done).slice(0, 9),
           moods: [mood('t:cozy', 'cozy vibes'), mood('t:melancholic', 'melancholy'), mood('t:space', 'space'), mood('t:mystery', 'mysteries')],
+          fresh: cards.slice(3, 9),
           because: hasTaste ? [{ seed: cards[0], cards: cards.slice(1, 9) }] : [],
+          crossover: hasTaste ? [{ feature: 't:melancholic', label: 'melancholy', media: 'album', cards: cards.slice(0, 7) }] : [],
           people: hasTaste ? [{ feature: 'c:test-director', name: 'Test Director', role: 'director', photo: null, poster: cards[0]?.poster ?? null, total: 4, unseen: 3, weight: 1 }] : [],
           gems: hasTaste ? cards.slice(2, 10) : [],
           different: hasTaste ? cards.slice(4, 12) : [],
@@ -206,7 +208,11 @@ export function createBackend(options: MockOptions = (globalThis as any).__MOCK_
         };
       }
       case 'discover.moods':
-        return [];
+        return [
+          { feature: 't:cozy', label: 'cozy vibes', count: 6, liked: true, covers: [] },
+          { feature: 't:melancholic', label: 'melancholy', count: 5, liked: false, covers: [] },
+          { feature: 't:space', label: 'space', count: 4, liked: true, covers: [] },
+        ];
       case 'discover.browse': {
         const media: string[] | undefined = p.filters?.media;
         const all = visible().filter((c) => !media?.length || media.includes(c.media));
@@ -230,6 +236,18 @@ export function createBackend(options: MockOptions = (globalThis as any).__MOCK_
           weight: 0.8,
           mode: null,
           related: person ? undefined : [{ feature: 't:melancholic', label: 'melancholy' }],
+        };
+      }
+      case 'pick': {
+        const pool = visible().filter((c) => (p.kind === 'any' || !p.kind ? true : p.kind === 'song' ? c.media === 'album' : p.kind === 'anime' ? !!c.meta?.anime : c.media === p.kind) && !(p.skip ?? []).includes(c.id) && (p.mode === 'again' ? c.done : !c.done));
+        const pick = pool[0] ?? null;
+        return {
+          pick,
+          reel: visible()
+            .filter((c) => c.id !== pick?.id)
+            .slice(0, 10),
+          total: pool.length,
+          song: p.kind === 'song' && pick ? { title: 'A Walk', n: 2, ms: 300000, artist: 'Test Artist', spotify: 'https://open.spotify.com/search/x', youtube: 'https://music.youtube.com/search?q=x' } : null,
         };
       }
       case 'tracked_shows':

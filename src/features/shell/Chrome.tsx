@@ -15,6 +15,7 @@ export const NAV: { path: string; label: string; icon: IconName }[] = [
   { path: '/home', label: 'Home', icon: 'home' },
   { path: '/for-you', label: 'For You', icon: 'sparkles' },
   { path: '/discover', label: 'Discover', icon: 'compass' },
+  { path: '/pick', label: 'Pick for me', icon: 'dice' },
   { path: '/calendar', label: 'Calendar', icon: 'calendar' },
   { path: '/movies', label: 'Movies', icon: 'film' },
   { path: '/tv', label: 'TV', icon: 'tv' },

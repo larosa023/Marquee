@@ -106,8 +106,9 @@ export function CommandPalette() {
       ['anime', 'an anime'],
       ['game', 'a game'],
       ['album', 'an album'],
+      ['song', 'a song'],
     ] as const) {
-      out.push({ id: `surprise-${kind}`, group: 'Actions', label: `Surprise me: ${what}`, icon: 'dice', keywords: 'random spark roll pick', run: () => useApp.getState().set({ surprise: kind }) });
+      out.push({ id: `surprise-${kind}`, group: 'Actions', label: `Pick for me: ${what}`, icon: 'dice', keywords: 'random spark roll pick', run: () => useApp.getState().navigate(`/pick/${kind}`) });
     }
     out.push({ id: 'updates', group: 'Actions', label: 'Check for updates', icon: 'download', run: () => navigate('/settings/updates') });
     out.push({ id: 'connect', group: 'Actions', label: 'Connect a service', icon: 'plug', keywords: 'steam spotify trakt letterboxd lastfm', run: () => navigate('/settings/connections') });

@@ -33,7 +33,7 @@ const Builder = lazy(() => import('./features/taste/Builder'));
 const Backlog = lazy(() => import('./features/backlog/Backlog'));
 const Wrapped = lazy(() => import('./features/wrapped/Wrapped'));
 const Reel = lazy(() => import('./features/reel/Reel'));
-const Surprise = lazy(() => import('./features/surprise/Surprise'));
+const Picker = lazy(() => import('./features/picker/Picker'));
 const UpdateModal = lazy(() => import('./features/settings/DataSections').then((m) => ({ default: m.UpdateModal })));
 
 const queryClient = new QueryClient({
@@ -41,7 +41,8 @@ const queryClient = new QueryClient({
     queries: {
       // Feeds are local database reads: cheap to refetch, but keep them steady while the user looks at them.
       staleTime: 30_000,
-      gcTime: 10 * 60_000,
+      // Screens you've left are dropped after a few minutes, to keep memory low.
+      gcTime: 3 * 60_000,
       retry: (count, error) => (error as { kind?: string })?.kind !== 'offline' && (error as { kind?: string })?.kind !== 'not_configured' && count < 1,
       refetchOnWindowFocus: false,
     },
@@ -57,6 +58,8 @@ function Page({ path }: { path: string }) {
       return sub === 'rate' ? <QuickRate /> : <ForYou />;
     case 'discover':
       return <Discover feature={sub ? decodeURIComponent(sub) : undefined} />;
+    case 'pick':
+      return <Picker key={sub ?? 'any'} initial={sub} />;
     case 'calendar':
       return <Calendar />;
     case 'movies':
@@ -316,7 +319,8 @@ function Shell() {
     if (!el || pendingScroll.current == null) return;
     const t = pendingScroll.current;
     pendingScroll.current = null;
-    stopRestore.current = restoreScroll(el, t);
+    // The old page is still in the document at this moment; wait for the new one.
+    requestAnimationFrame(() => (stopRestore.current = restoreScroll(el, t)));
   };
   useScrollingFlag();
   useKeyboardScrolling(
@@ -370,6 +374,7 @@ function Shell() {
     home: () => go('/home'),
     'for-you': () => go('/for-you'),
     discover: () => go('/discover'),
+    pick: () => go('/pick'),
     calendar: () => go('/calendar'),
     movies: () => go('/movies'),
     tv: () => go('/tv'),
@@ -444,7 +449,6 @@ function Shell() {
         <CrashNotice />
         <Suspense fallback={null}>
           <UpdateModal />
-          <Surprise />
         </Suspense>
       </LayoutGroup>
     );

@@ -34,6 +34,7 @@ _Screenshots go here once the first release is installed. Suggested set: Home, a
 - **Notes, price alerts and series**: private notes on any title, an "alert me when it's under $X" price for any game, and progress through film series you've started (with a Home row for the rest).
 - **Letterboxd export**: every film you've rated anywhere, in the file Letterboxd's importer reads.
 - **Surprise me**: roll a random movie, show, game or album you'd probably like.
+- **Pick for me** (Ctrl+G): spin for a random movie, show, anime, game, album or song you'd probably like. Narrow it by mood, length, decade and what's streaming on your services, or have it pick something you loved before for a rewatch or replay.
 - **Search** across everything, and **vibe search** in plain words ("something scary but funny to watch with friends", "a short cozy game, not sad"), worked out on your PC.
 - **TV that works with no setup**: premieres, new seasons, posters, next episodes and episode ratings from TVmaze, no key needed (TMDB adds trailers and where-to-watch when you add its key).
 - **Anime gets its own screen**, separate from TV: this season's and next season's anime, series and films, and the anime you're watching.

@@ -7,6 +7,7 @@ import { credit, reasonParts, releaseLabel } from '@/lib/format';
 import { img } from '@/lib/img';
 import type { Card } from '@/lib/types';
 import { useApp, useSetting } from '@/state/app';
+import { useWindowVisible } from '@/ui/anim';
 import { useQuickAdd } from '@/ui/actions';
 import { MatchRing, TypeBadge } from '@/ui/Card';
 import { Icon } from '@/ui/icons';
@@ -49,7 +50,7 @@ function WrappedCallout() {
 
 /** "Need a spark?": one tap rolls a random pick of each kind. */
 function Spark() {
-  const open = (kind: (typeof SPARKS)[number]['kind']) => useApp.getState().set({ surprise: kind });
+  const open = (kind: (typeof SPARKS)[number]['kind']) => useApp.getState().navigate(`/pick/${kind}`);
   return (
     <section aria-labelledby="spark-title" className="mx-(--pad) mb-9 flex flex-wrap items-center gap-x-5 gap-y-3 rounded-card bg-surface px-5 py-4">
       <div className="mr-auto">
@@ -118,12 +119,14 @@ function Hero({ cards }: { cards: Card[] }) {
   const card = cards[index % cards.length];
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  // Advance every eight seconds, unless the pointer is on it or keyboard focus is inside it.
+  // Advance every eight seconds, unless the pointer is on it, keyboard focus is inside it, or the
+  // window is hidden.
+  const visible = useWindowVisible();
   useEffect(() => {
-    if (hovering || cards.length < 2) return;
+    if (hovering || !visible || cards.length < 2) return;
     const t = setInterval(() => setIndex((i) => (i + 1) % cards.length), 8000);
     return () => clearInterval(t);
-  }, [hovering, cards.length]);
+  }, [hovering, visible, cards.length]);
 
   // Hovering for a moment starts the trailer, muted.
   useEffect(() => {
@@ -151,7 +154,7 @@ function Hero({ cards }: { cards: Card[] }) {
     >
       <AnimatePresence mode="popLayout" initial={false}>
         <motion.div key={card.id} className="absolute inset-0" initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.7, ease: [0.2, 0.7, 0.2, 1] }}>
-          {card.backdrop ? <img src={img(card.backdrop)} alt="" className="h-full w-full object-cover" /> : card.poster && <img src={img(card.poster)} alt="" className="h-full w-full scale-125 object-cover blur-3xl" />}
+          {card.backdrop ? <img src={img(card.backdrop)} alt="" className="h-full w-full object-cover" /> : card.poster && <img src={img(card.poster)} alt="" className="soft-art" />}
           {playing && <Trailer card={card} />}
           <div className="absolute inset-0 bg-linear-to-r from-black/85 via-black/45 to-transparent" />
           <div className="absolute inset-0 bg-linear-to-t from-black/70 via-transparent to-transparent" />

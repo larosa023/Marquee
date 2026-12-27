@@ -10,24 +10,34 @@ export function mainScroller(): HTMLElement | null {
 }
 
 /**
- * Marks `<html data-scrolling>` while any page is moving: the main page, a title's page or any
- * other scroller. Cards stop reacting to the pointer until it settles (see index.css), so posters
- * sliding under a still mouse don't each start a hover lift and glow.
+ * Marks a page (`#main`, a title's page) with `data-scrolling` while it moves. Everything on it
+ * stops reacting to the pointer until it settles (see index.css), so cards, rows and buttons
+ * sliding under a still mouse don't each start a hover effect: that was what made long pages
+ * drop frames.
  */
 export function useScrollingFlag() {
   useEffect(() => {
-    const root = document.documentElement;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const onScroll = () => {
-      if (!('scrolling' in root.dataset)) root.dataset.scrolling = '';
-      clearTimeout(timer);
-      timer = setTimeout(() => delete root.dataset.scrolling, 140);
+    const timers = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
+    const onScroll = (e: Event) => {
+      const el = e.target;
+      if (!(el instanceof HTMLElement) || !(el.id === 'main' || el.classList.contains('detail-scroller'))) return;
+      if (!('scrolling' in el.dataset)) el.dataset.scrolling = '';
+      clearTimeout(timers.get(el));
+      timers.set(
+        el,
+        setTimeout(() => {
+          delete el.dataset.scrolling;
+          timers.delete(el);
+        }, 140),
+      );
     };
     // Scroll events don't bubble, but they can be caught on the way down.
     document.addEventListener('scroll', onScroll, { passive: true, capture: true });
     return () => {
-      clearTimeout(timer);
-      delete root.dataset.scrolling;
+      for (const [el, t] of timers) {
+        clearTimeout(t);
+        delete el.dataset.scrolling;
+      }
       document.removeEventListener('scroll', onScroll, { capture: true });
     };
   }, []);
@@ -95,8 +105,11 @@ export function useKeyboardScrolling(scroller: RefObject<HTMLElement | null>, bl
  */
 export function restoreScroll(el: HTMLElement, target: number): () => void {
   el.scrollTo({ top: Math.min(target, el.scrollHeight) });
-  if (!target || el.scrollTop >= target - 1) return () => {};
+  if (!target) return () => {};
+  // Keep checking for a moment even once it's there: the page may still be swapping in, and a
+  // shorter page clamps the position (that used to leave Back halfway up the page).
   let tries = 0;
+  let steady = 0;
   const stop = () => {
     clearInterval(timer);
     el.removeEventListener('wheel', stop);
@@ -105,8 +118,15 @@ export function restoreScroll(el: HTMLElement, target: number): () => void {
   };
   const timer = setInterval(() => {
     tries += 1;
-    if (el.scrollHeight - el.clientHeight >= target || tries > 25) {
+    const reachable = el.scrollHeight - el.clientHeight >= target;
+    if (reachable && Math.abs(el.scrollTop - target) > 1) {
       el.scrollTo({ top: target });
+      steady = 0;
+    } else if (reachable) {
+      steady += 1;
+    }
+    if (steady >= 3 || tries > 30) {
+      if (!reachable) el.scrollTo({ top: target });
       stop();
     }
   }, 60);

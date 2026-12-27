@@ -19,6 +19,7 @@ pub mod integrations;
 pub mod model;
 pub mod net;
 pub mod notifications;
+pub mod picker;
 pub mod secrets;
 pub mod store;
 pub mod sync;

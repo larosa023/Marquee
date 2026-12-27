@@ -9,6 +9,20 @@ import type { Card } from '@/lib/types';
 import { Icon, mediaIcon } from './icons';
 import { cx } from './primitives';
 
+/**
+ * False while the window is hidden (minimized, or closed to the tray), so carousels and rotating
+ * words stop ticking and Marquee uses no CPU in the background.
+ */
+export function useWindowVisible(): boolean {
+  const [visible, setVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
+  useEffect(() => {
+    const on = () => setVisible(!document.hidden);
+    document.addEventListener('visibilitychange', on);
+    return () => document.removeEventListener('visibilitychange', on);
+  }, []);
+  return visible;
+}
+
 /** True when motion should be skipped: the in-app setting is Off or Reduced, or Windows asks for less. */
 export function useCalm(): boolean {
   const reduce = useReducedMotion();
@@ -52,11 +66,12 @@ export function RiseText({ text, className, delay = 0, as: Tag = 'h1' }: { text:
 export function WordRotate({ words, interval = 2200, className }: { words: string[]; interval?: number; className?: string }) {
   const [i, setI] = useState(0);
   const calm = useCalm();
+  const visible = useWindowVisible();
   useEffect(() => {
-    if (calm || words.length < 2) return;
+    if (calm || !visible || words.length < 2) return;
     const t = setInterval(() => setI((n) => (n + 1) % words.length), interval);
     return () => clearInterval(t);
-  }, [calm, words.length, interval]);
+  }, [calm, visible, words.length, interval]);
   const longest = words.reduce((a, b) => (b.length > a.length ? b : a), '');
   return (
     <span className={cx('relative inline-grid overflow-hidden align-bottom', className)}>
@@ -303,11 +318,12 @@ export function CoverShelf({ cards, onOpen, onActive, interval = 4200 }: { cards
   const calm = useCalm();
   const n = cards.length;
   const drag = useRef<{ x: number; moved: boolean } | null>(null);
+  const visible = useWindowVisible();
   useEffect(() => {
-    if (paused || calm || n < 2) return;
+    if (paused || calm || !visible || n < 2) return;
     const t = setInterval(() => setAt((a) => a + 1), interval);
     return () => clearInterval(t);
-  }, [paused, calm, n, interval]);
+  }, [paused, calm, visible, n, interval]);
   const current = n ? cards[((at % n) + n) % n] : null;
   useEffect(() => {
     if (current) onActive?.(current);

@@ -98,7 +98,7 @@ test('the command palette jumps between screens', async ({ page }) => {
 });
 
 test('long pages: keyboard paging from the sidebar, back to top, and Back returns to the same place', async ({ page }) => {
-  await open(page, { big: 400 }, '#/movies');
+  await open(page, { big: 1600 }, '#/movies');
   const main = page.locator('#main');
   const top = () => main.evaluate((el) => el.scrollTop);
   await expect(page.getByRole('heading', { name: 'Movies', level: 1 })).toBeVisible();
@@ -161,4 +161,15 @@ test("a title's page scrolls on its own, under the title bar, without moving the
   await page.keyboard.press('Escape');
   await expect(detail).toHaveCount(0);
   expect(await main.evaluate((el) => el.scrollTop)).toBe(mainTop);
+});
+
+test('pick for me: spins to a pick, narrows by length, and picks songs', async ({ page }) => {
+  await open(page, {}, '#/pick/movie');
+  await expect(page.getByRole('button', { name: 'Open' })).toBeVisible({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Under 1h40' }).click();
+  await expect(page.getByRole('button', { name: 'Open' })).toBeVisible({ timeout: 5000 });
+  await page.getByRole('radio', { name: 'Song' }).click();
+  await expect(page.getByRole('button', { name: 'Play on Spotify' })).toBeVisible({ timeout: 5000 });
+  await page.keyboard.press('r');
+  await expect(page.getByRole('heading', { name: 'Earlier picks' })).toBeVisible({ timeout: 5000 });
 });

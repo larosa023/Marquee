@@ -120,8 +120,8 @@ export default function Hub({ media }: { media: Section }) {
             Trailers
           </Button>
         )}
-        <Button icon="dice" onClick={() => useApp.getState().set({ surprise: media })}>
-          Surprise me
+        <Button icon="dice" onClick={() => useApp.getState().navigate(`/pick/${media}`)}>
+          Pick for me
         </Button>
       </PageHeader>
       {offline && <OfflineBanner />}

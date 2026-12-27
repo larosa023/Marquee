@@ -436,7 +436,14 @@ export default function Detail({ id }: { id: number }) {
             browser's scroll timeline (see .detail-backdrop), not in JavaScript, so it stays locked
             to the scroll instead of lagging a frame behind and shaking. */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[72vh] overflow-hidden">
-          {backdrop && <img src={img(backdrop)} alt="" className={cx('detail-backdrop h-full w-full object-cover', media === 'album' && 'blur-3xl')} />}
+          {backdrop &&
+            (media === 'album' ? (
+              <div className="detail-backdrop relative h-full w-full overflow-hidden">
+                <img src={img(backdrop)} alt="" className="soft-art" />
+              </div>
+            ) : (
+              <img src={img(backdrop)} alt="" className="detail-backdrop h-full w-full object-cover" />
+            ))}
           <div className="absolute inset-0" style={{ background: 'linear-gradient(to bottom, color-mix(in srgb, var(--bg) 35%, transparent) 0%, color-mix(in srgb, var(--bg) 72%, transparent) 55%, var(--bg) 100%)' }} />
           {/* A plain translucent tint: a blend mode here repainted the whole backdrop on every scroll frame. */}
           <div className="absolute inset-0 opacity-[0.14]" style={{ background: 'radial-gradient(80% 90% at 20% 30%, var(--accent), transparent 70%)' }} />

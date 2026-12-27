@@ -2,6 +2,39 @@
 
 All notable changes to Marquee are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.7.0
+
+### Pick for me
+- **A new Pick for me screen** (Ctrl+G, and in the sidebar) replaces the old "Surprise me" dialog. Every "Surprise me" button and command now opens it.
+  - **Movie, Show, Anime, Game, Album, Song or Anything.** A song pick chooses an album you'd like and a track from it (skipping intros and interludes), with buttons to play it on Spotify or YouTube Music.
+  - **New to me or Loved before.** Loved before picks something you rated highly or played a lot, for a rewatch or replay.
+  - **Narrow it down** by mood (any of several), length (what that means fits the kind: under 1h40, a mini-series, a quick game, a short album), decade, what's streaming on your services, and whether to include what isn't out yet.
+  - **How adventurous:** from safe bets to wildcards. It follows your taste dial until you move it.
+  - **A slot-machine reel** of posters spins and slows onto the pick, with a shine and a burst when it lands. It shows how many titles fit your filters. Earlier picks stay below so you can go back to one.
+  - R or Space spins again. Recent picks are skipped, so you won't get the same one twice in a row.
+
+### Better discovery
+- **Just out, for you:** a Discover row of the last three weeks' releases that fit your taste.
+- **Your moods in a new medium:** if you love melancholy films but rarely play melancholy games, Discover gives you a row of those. You get up to three of these rows, each in a different medium.
+- **"Because you loved…" rows come from different media.** Your favourite film, show, game and album each get a turn, instead of four films.
+- **No repeats across Discover.** A title shows up in one section only, so every row has something new.
+- **Hidden gems are rated well** where a rating exists, not just obscure.
+- **Mood tiles show their own covers**, not the same three hits on every tile.
+- **People with something new to you come first**, and directors, actors, developers and artists come before studios, networks and labels.
+
+### Smooth everywhere
+Every page now scrolls at a steady 60 frames a second, measured on each screen with a large library.
+- **Nothing on a moving page reacts to the pointer** until it stops: cards, list rows and buttons, not just posters. That fixed the stutter on the Backlog and other list pages.
+- **Big grids are built a dozen cards per frame** instead of all at once, and the next page of results no longer freezes a frame when it arrives.
+- **Rows of cards are only built when they're near the screen**, or during a quiet moment after the page opens. Home builds about half as much on startup.
+- **Long lists (Backlog, Ratings) only draw the rows near the screen.**
+- **Blurred art backdrops** (Discover's shelf, Pick for me, album pages, the Home hero without a backdrop) are drawn small and stretched on the graphics card, instead of being blurred full size. That was the cause of Discover dropping frames.
+- **Back now always returns to where you were.** It could land halfway up a long grid when the page swapped in.
+
+### Lighter
+- **No background work while hidden:** the Home hero, Discover's shelf and rotating words stop when the window is minimized or closed to the tray.
+- **Screens you've left are dropped from memory after three minutes** (it was ten).
+
 ## 0.6.1
 
 ### Scrolling on a title's page

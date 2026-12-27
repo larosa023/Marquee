@@ -39,13 +39,17 @@ interface Person {
 interface Overview {
   personal: boolean;
   shelf: Card[];
+  fresh?: Card[];
   moods: Mood[];
   because: { seed: Card; cards: Card[] }[];
+  crossover?: { feature: string; label: string; media: Media; cards: Card[] }[];
   people: Person[];
   gems: Card[];
   different: Card[];
   archive: Card[];
 }
+
+const CROSS_NOUN: Record<Media, string> = { movie: 'films', tv: 'shows', game: 'games', album: 'music' };
 
 const ROLE: Record<string, string> = { director: 'Director', writer: 'Writer', creator: 'Creator', composer: 'Composer', studio: 'Studio', network: 'Network', developer: 'Developer', publisher: 'Publisher', artist: 'Artist', label: 'Label', cast: 'Actor' };
 
@@ -71,8 +75,8 @@ function Overview() {
         <Button icon="sparkles" variant="primary" onClick={() => navigate(`/search/${encodeURIComponent('vibe:')}`)}>
           Describe a mood
         </Button>
-        <Button icon="dice" onClick={() => useApp.getState().set({ surprise: 'any' })}>
-          Surprise me
+        <Button icon="dice" onClick={() => useApp.getState().navigate('/pick')}>
+          Pick for me
         </Button>
         <Button icon="play" onClick={() => navigate('/reel')}>
           Trailer reel
@@ -104,6 +108,7 @@ function Overview() {
       ) : (
         <>
           {data.shelf.length > 0 && <Shelf cards={data.shelf} />}
+          {(data.fresh?.length ?? 0) > 0 && <Row id="discover-fresh" title="Just out, for you" subtitle="Released in the last three weeks and a good fit" cards={data.fresh!} onContext={menu.onContext} />}
           {data.moods.length > 0 && <Moods moods={data.moods} />}
           {data.because.map((b) => (
             <Row
@@ -116,6 +121,21 @@ function Overview() {
               action={
                 <Button size="sm" variant="ghost" onClick={() => useApp.getState().openItem(b.seed.id, `because-seed-${b.seed.id}`)}>
                   Open {b.seed.media === 'album' ? 'album' : 'title'}
+                </Button>
+              }
+            />
+          ))}
+          {data.crossover?.map((x) => (
+            <Row
+              key={x.feature}
+              id={`cross-${x.feature}`}
+              title={`${x.label[0].toUpperCase()}${x.label.slice(1)}, in ${CROSS_NOUN[x.media]}`}
+              subtitle={`You love ${x.label}. You haven't tried much of it in ${CROSS_NOUN[x.media]} yet.`}
+              cards={x.cards}
+              onContext={menu.onContext}
+              action={
+                <Button size="sm" variant="ghost" onClick={() => navigate(discoverPath(x.feature))}>
+                  More {x.label}
                 </Button>
               }
             />
@@ -141,9 +161,7 @@ function Shelf({ cards }: { cards: Card[] }) {
   return (
     <section aria-label="Top picks for you" className="relative mx-(--pad) mb-10 overflow-hidden rounded-[calc(var(--radius)+6px)] bg-surface">
       {/* The front cover's art, blurred, as the backdrop. */}
-      <AnimatePresence initial={false}>
-        {active?.poster && <motion.img key={active.id} src={img(active.poster)} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full scale-125 object-cover opacity-30 blur-3xl" initial={{ opacity: 0 }} animate={{ opacity: 0.3 }} exit={{ opacity: 0 }} transition={{ duration: calm ? 0 : 0.6 }} />}
-      </AnimatePresence>
+      <AnimatePresence initial={false}>{active?.poster && <motion.img key={active.id} src={img(active.poster)} alt="" aria-hidden="true" className="soft-art opacity-30" initial={{ opacity: 0 }} animate={{ opacity: 0.3 }} exit={{ opacity: 0 }} transition={{ duration: calm ? 0 : 0.6 }} />}</AnimatePresence>
       <div className="absolute inset-0 bg-linear-to-r from-bg/80 via-bg/30 to-bg/70" aria-hidden="true" />
       <div className="relative grid items-center gap-2 py-6 lg:grid-cols-[minmax(0,1fr)_minmax(260px,340px)]">
         <CoverShelf cards={cards} onOpen={(c) => openItem(c.id, 'discover-shelf')} onActive={onActive} />

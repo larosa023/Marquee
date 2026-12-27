@@ -157,7 +157,7 @@ function RatedRow({ card, stars, source }: { card: Card; stars: number; source: 
   const [gone, setGone] = useState(false);
   if (gone) return null;
   return (
-    <li className="flex items-center gap-3 rounded-control bg-surface p-2 pr-3">
+    <li className="cv-row flex items-center gap-3 rounded-control bg-surface p-2 pr-3">
       <button type="button" className={cx('shrink-0 overflow-hidden rounded-md', card.media === 'album' ? 'w-14' : 'w-12')} onClick={() => openItem(card.id, 'ratings')} aria-label={`Open ${card.title}`} tabIndex={-1}>
         <Art card={card} className={card.media === 'album' ? 'aspect-square w-full' : 'aspect-2/3 w-full'} />
       </button>

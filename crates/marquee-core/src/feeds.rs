@@ -67,7 +67,7 @@ pub struct Filters {
     pub sort: String,
 }
 
-fn in_list(n: usize) -> String {
+pub(crate) fn in_list(n: usize) -> String {
     vec!["?"; n].join(",")
 }
 
