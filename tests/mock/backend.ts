@@ -368,7 +368,19 @@ export function createBackend(options: MockOptions = (globalThis as any).__MOCK_
             overview: card.overview,
             runtime: card.runtime,
             rating: card.rating,
-            data: { genres: card.genres, artist: card.meta.artist, creators: [{ name: 'Test Director', role: 'director' }], cast: [], seasons: card.media === 'tv' ? [{ number: 1, name: 'Season 1', episodes: 2, air_date: day(-400), poster: null }] : undefined },
+            data: {
+              genres: card.genres,
+              artist: card.meta.artist,
+              creators: [{ name: 'Test Director', role: 'director' }],
+              cast:
+                card.media === 'movie' || card.media === 'tv'
+                  ? [
+                      { id: 1, name: 'Ada Lead', character: 'The Hero', photo: poster('Ada', 120) },
+                      { id: 2, name: 'Ben Second', character: 'The Friend', photo: null },
+                    ]
+                  : [],
+              seasons: card.media === 'tv' ? [{ number: 1, name: 'Season 1', episodes: 2, air_date: day(-400), poster: null }] : undefined,
+            },
             ids: card.media === 'tv' ? { tmdb: '900' } : {},
             detail_level: 2,
           },

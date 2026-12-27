@@ -1,10 +1,11 @@
 // "Pick for me": a random movie, show, anime, game, album or song you'd probably like, narrowed
 // by mood, length, decade and where you can watch it, or something you loved, for a rewatch.
 // The pick lands at the end of a spinning reel of posters, slot-machine style.
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, animate, motion, useMotionValue } from 'framer-motion';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, errorMessage, openUrl } from '@/lib/api';
+import { discoverPath, personFeature } from '@/lib/discover';
 import { credit, releaseLabel, runtimeLabel } from '@/lib/format';
 import { img } from '@/lib/img';
 import type { Card } from '@/lib/types';
@@ -80,6 +81,7 @@ export default function Picker({ initial }: { initial?: string }) {
   const [shown, setShown] = useState<{ card: Card; song: Song | null } | null>(null);
   const [landed, setLanded] = useState(0);
   const seen = useRef<number[]>([]);
+  const qc = useQueryClient();
   // The genres and moods that exist for this kind: horror and comedy for films, RPGs and co-op
   // for games, funk and dreamy for music.
   const facets = useQuery({ queryKey: ['picker', 'facets', kind], queryFn: () => api<{ genres: Facet[]; moods: Facet[] }>('picker.facets', { kind }), staleTime: 300_000, placeholderData: (prev) => prev });
@@ -110,7 +112,11 @@ export default function Picker({ initial }: { initial?: string }) {
         seen.current = [];
         r = await api<PickResult>('pick', { ...params, skip: [] });
       }
-      if (r.pick) seen.current = [r.pick.id, ...seen.current].slice(0, 40);
+      if (r.pick) {
+        seen.current = [r.pick.id, ...seen.current].slice(0, 40);
+        // Fetch the cast (and the rest of the title's page) while the reel spins.
+        if (r.pick.media === 'movie' || r.pick.media === 'tv') void qc.prefetchQuery({ queryKey: ['item', r.pick.id], queryFn: () => api('item', { id: r.pick!.id }), staleTime: 60_000 });
+      }
       setResult(r);
       if (!r.pick) {
         setSpinning(false);
@@ -120,7 +126,7 @@ export default function Picker({ initial }: { initial?: string }) {
       setError(errorMessage(e));
       setSpinning(false);
     }
-  }, [spinning, kind, genres, moods, length, mode, services, watchable, upcoming, decade, wild]);
+  }, [spinning, kind, genres, moods, length, mode, services, watchable, upcoming, decade, wild, qc]);
 
   // A new pick whenever a filter changes.
   const first = useRef(true);
@@ -416,6 +422,45 @@ function Reel({ result, spinning, onLanded, landed }: { result: PickResult | nul
   );
 }
 
+/**
+ * The pick's top-billed cast, with headshots. Uses the same data as the title's page (fetched
+ * while the reel spins), so opening the title afterwards is instant. A name opens that person's
+ * page in Discover.
+ */
+function Cast({ id }: { id: number }) {
+  const { data, isPending } = useQuery({ queryKey: ['item', id], queryFn: () => api<{ item: { data: Record<string, any> } }>('item', { id }), staleTime: 60_000 });
+  const navigate = useApp((s) => s.navigate);
+  const cast: { id?: number; name: string; character?: string; photo?: string | null }[] = (data?.item?.data?.cast ?? []).slice(0, 6);
+  if (!isPending && cast.length === 0) return null;
+  return (
+    <div className="mt-1">
+      <h3 className="mb-2 text-[12px] font-semibold uppercase tracking-wide text-faint">Starring</h3>
+      <ul className="flex flex-wrap gap-x-4 gap-y-3" aria-busy={isPending}>
+        {isPending
+          ? Array.from({ length: 5 }, (_, i) => (
+              <li key={i} className="flex w-16 flex-col items-center gap-1.5">
+                <span className="skeleton h-14 w-14 rounded-full" />
+                <span className="skeleton h-2.5 w-12 rounded" />
+              </li>
+            ))
+          : cast.map((p) => (
+              <li key={p.id ?? p.name} className="w-16">
+                <button type="button" onClick={() => navigate(discoverPath(personFeature(p.name)))} title={p.character ? `${p.name} as ${p.character}` : p.name} className="group flex w-full flex-col items-center text-center">
+                  {p.photo ? (
+                    <img src={img(p.photo)} alt="" className="h-14 w-14 rounded-full object-cover ring-2 ring-transparent transition-shadow group-hover:ring-accent" loading="lazy" />
+                  ) : (
+                    <span className="grid h-14 w-14 place-items-center rounded-full bg-strong text-lg font-semibold text-faint ring-2 ring-transparent group-hover:ring-accent">{p.name[0]}</span>
+                  )}
+                  <span className="mt-1.5 line-clamp-2 text-[12px] font-medium leading-tight group-hover:text-accent">{p.name}</span>
+                  {p.character && <span className="line-clamp-1 w-full text-[11px] leading-tight text-faint">{p.character}</span>}
+                </button>
+              </li>
+            ))}
+      </ul>
+    </div>
+  );
+}
+
 function Result({ entry }: { entry: { card: Card; song: Song | null } }) {
   const { card, song } = entry;
   const openItem = useApp((s) => s.openItem);
@@ -462,6 +507,7 @@ function Result({ entry }: { entry: { card: Card; song: Song | null } }) {
         <Reason key={w} text={w} className="text-[14px] text-subtext" />
       ))}
       {card.overview && !song && <p className="clamp-3 text-[14px] text-subtext">{card.overview}</p>}
+      {(card.media === 'movie' || card.media === 'tv') && !song && <Cast id={card.id} />}
       <div className="mt-auto flex flex-wrap gap-2 pt-3">
         {song ? (
           <>

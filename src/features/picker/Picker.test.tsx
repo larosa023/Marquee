@@ -41,6 +41,15 @@ describe('Pick for me', () => {
     await waitFor(() => expect(lastPick()).toMatchObject({ kind: 'album', genres: [] }));
   });
 
+  it('shows the cast of a movie pick, and a name opens their page', async () => {
+    await boot();
+    renderApp(<Picker initial="movie" />);
+    const lead = await screen.findByRole('button', { name: /Ada Lead/ });
+    expect(screen.getByText('The Hero')).toBeInTheDocument();
+    await userEvent.click(lead);
+    await waitFor(() => expect(location.hash).toContain(encodeURIComponent('c:ada-lead')));
+  });
+
   it('a song pick names the track and offers to play it', async () => {
     await boot();
     renderApp(<Picker initial="song" />);

@@ -2,6 +2,12 @@
 
 All notable changes to Marquee are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.7.3
+
+### Pick for me
+- **The cast shows up with the pick.** Movie, show and anime picks list the top six actors with headshots and the characters they play, under "Starring". Click a name to see everything of theirs in Discover.
+- The cast and the rest of the title's page are fetched while the reel spins, so they're usually there when it lands, and opening the title afterwards is instant.
+
 ## 0.7.2
 
 ### More accurate picks and reasons
