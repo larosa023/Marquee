@@ -47,7 +47,7 @@ export function HScroll({ children, className, as = 'div', label }: Props) {
         ref={(n: HTMLElement | null) => {
           el.current = n;
         }}
-        className={cx('no-scrollbar overflow-x-auto overscroll-x-contain', className)}
+        className={cx('no-scrollbar overflow-x-auto overflow-y-hidden overscroll-x-contain', className)}
         style={{ maskImage: mask, WebkitMaskImage: mask }}
         onPointerDown={(e) => {
           if (e.pointerType !== 'mouse' || e.button !== 0 || !el.current) return;

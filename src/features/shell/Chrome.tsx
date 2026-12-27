@@ -297,7 +297,7 @@ export function TopBar() {
   const closeItem = useApp((s) => s.closeItem);
   const combo = useApp((s) => s.boot?.settings['shortcuts']?.palette ?? 'Ctrl+K');
   return (
-    <header className="drag glass relative z-30 flex h-13 shrink-0 items-center gap-2 border-b border-white/6 pl-3" onDoubleClick={() => inTauri && void win().then((w) => w.toggleMaximize())}>
+    <header className="drag glass relative z-[45] flex h-13 shrink-0 items-center gap-2 border-b border-white/6 pl-3" onDoubleClick={() => inTauri && void win().then((w) => w.toggleMaximize())}>
       <IconButton icon="arrowLeft" label="Back (Alt+Left)" className="no-drag" onClick={() => (item ? closeItem() : history.back())} />
       <button type="button" onClick={() => navigate('/search')} className="no-drag hairline flex h-9 w-full max-w-md items-center gap-2.5 rounded-control bg-surface/70 px-3 text-left text-faint transition-colors hover:bg-hover hover:text-subtext" aria-label="Search movies, shows, games and music">
         <Icon name="search" size={16} />

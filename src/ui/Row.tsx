@@ -46,12 +46,13 @@ export function Row({ id, title, subtitle, cards, onContext, action }: RowProps)
   );
   const page = (dir: 1 | -1) => glide(x.get() - dir * (viewport.current?.clientWidth ?? 600) * 0.85);
 
-  // Trackpads and shift+wheel scroll the row; a plain vertical wheel is left for the page.
+  // Trackpads and shift+wheel scroll the row; a plain vertical wheel is left for the page. A
+  // mostly-vertical swipe with a little sideways drift is the page's too, not the row's.
   useEffect(() => {
     const el = viewport.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
-      const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0;
+      const dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.5 ? e.deltaX : e.shiftKey ? e.deltaY : 0;
       if (!dx || max === 0) return;
       e.preventDefault();
       x.set(Math.min(0, Math.max(-max, x.get() - dx)));

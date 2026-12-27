@@ -143,3 +143,22 @@ test('discover: browse a mood, then open a person from a title page', async ({ p
   await expect(page.getByRole('heading', { name: 'Test Director', level: 1 })).toBeVisible();
   await expect(page.getByText(/You rate them 4.5★ on average/)).toBeVisible();
 });
+
+test("a title's page scrolls on its own, under the title bar, without moving the page behind it", async ({ page }) => {
+  await open(page, { big: 120 }, '#/movies');
+  const main = page.locator('#main');
+  await main.evaluate((el) => el.scrollTo({ top: 600 }));
+  await page.locator('[data-card]').nth(6).locator('button').first().click();
+  const detail = page.locator('[data-detail]');
+  await expect(detail).toBeVisible();
+  // The app's title bar (search, window buttons) stays above it.
+  expect(await detail.evaluate((el) => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(52);
+  const mainTop = await main.evaluate((el) => el.scrollTop);
+  await page.mouse.move(700, 500);
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 200);
+  await expect.poll(() => detail.locator('.detail-scroller').evaluate((el) => el.scrollTop)).toBeGreaterThan(400);
+  expect(await main.evaluate((el) => el.scrollTop)).toBe(mainTop);
+  await page.keyboard.press('Escape');
+  await expect(detail).toHaveCount(0);
+  expect(await main.evaluate((el) => el.scrollTop)).toBe(mainTop);
+});

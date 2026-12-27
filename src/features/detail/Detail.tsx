@@ -1,7 +1,7 @@
 // The detail page for any title. It opens over the current screen: the poster morphs up from the
 // card that was clicked, the backdrop drifts as you scroll, and the page takes its accent from the art.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { motion, useScroll, useTransform } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, errorMessage, openUrl } from '@/lib/api';
 import { discoverPath, personFeature } from '@/lib/discover';
@@ -297,10 +297,8 @@ export default function Detail({ id }: { id: number }) {
   const mode = (document.documentElement.dataset.mode as 'dark' | 'light') ?? 'dark';
   const qc = useQueryClient();
   const scroller = useRef<HTMLDivElement>(null);
-  const { scrollY } = useScroll({ container: scroller });
-  const backdropY = useTransform(scrollY, [0, 600], [0, 150]);
-  const backdropScale = useTransform(scrollY, [0, 600], [1.04, 1.16]);
-  const backdropOpacity = useTransform(scrollY, [0, 520], [1, 0.25]);
+  // Opened from the full-screen trailer reel, the page covers the whole window, above the reel.
+  const overReel = useApp((s) => s.path.startsWith('/reel'));
   const [accent, setAccent] = useState<string | null>(null);
   const [newPlaylist, setNewPlaylist] = useState<string | null>(null);
   const toast = useApp((s) => s.toast);
@@ -419,18 +417,34 @@ export default function Detail({ id }: { id: number }) {
   const accentStyle = accent ? ({ '--accent': accent, '--on-accent': onAccent(accent) } as React.CSSProperties) : undefined;
 
   return (
-    <motion.div data-detail role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-40 bg-bg" style={accentStyle} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.16 } }} transition={{ duration: 0.22 }}>
-      <div ref={scroller} tabIndex={-1} className="h-full overflow-y-auto overflow-x-hidden outline-none">
-        {/* Backdrop: drifts and fades as the page scrolls, tinted with the art's own color. */}
+    <motion.div
+      data-detail
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      className={cx('fixed inset-x-0 bottom-0 bg-bg', overReel ? 'top-0 z-[48]' : 'top-13 z-40')}
+      style={accentStyle}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, transition: { duration: 0.16 } }}
+      transition={{ duration: 0.22 }}
+    >
+      {/* The page scrolls on its own, below the app's title bar (so the window can still be moved,
+          minimized and closed, and no drag strip sits over the content). */}
+      <div ref={scroller} tabIndex={-1} className="detail-scroller relative h-full overflow-y-auto overflow-x-hidden overscroll-contain outline-none">
+        {/* Backdrop: scrolls with the page, a little slower, and fades. The drift runs on the
+            browser's scroll timeline (see .detail-backdrop), not in JavaScript, so it stays locked
+            to the scroll instead of lagging a frame behind and shaking. */}
         <div className="pointer-events-none absolute inset-x-0 top-0 h-[72vh] overflow-hidden">
-          {backdrop && <motion.img src={img(backdrop)} alt="" className={cx('h-full w-full object-cover', media === 'album' && 'scale-125 blur-3xl')} style={{ y: backdropY, scale: backdropScale, opacity: backdropOpacity, willChange: 'transform, opacity' }} />}
+          {backdrop && <img src={img(backdrop)} alt="" className={cx('detail-backdrop h-full w-full object-cover', media === 'album' && 'blur-3xl')} />}
           <div className="absolute inset-0" style={{ background: 'linear-gradient(to bottom, color-mix(in srgb, var(--bg) 35%, transparent) 0%, color-mix(in srgb, var(--bg) 72%, transparent) 55%, var(--bg) 100%)' }} />
           {/* A plain translucent tint: a blend mode here repainted the whole backdrop on every scroll frame. */}
           <div className="absolute inset-0 opacity-[0.14]" style={{ background: 'radial-gradient(80% 90% at 20% 30%, var(--accent), transparent 70%)' }} />
         </div>
 
-        <div className="drag sticky top-0 z-20 flex h-13 items-center justify-between px-3">
-          <IconButton icon="arrowLeft" label="Back (Esc)" className="no-drag bg-black/40! text-white! backdrop-blur-md hover:bg-black/60!" onClick={close} />
+        {/* Only the button takes the pointer: the strip around it lets clicks and the wheel through. */}
+        <div className="pointer-events-none sticky top-0 z-20 flex h-13 items-center justify-between px-3">
+          <IconButton icon="arrowLeft" label="Back (Esc)" className="pointer-events-auto bg-black/55! text-white! hover:bg-black/75!" onClick={close} />
         </div>
 
         <div className="relative mx-auto max-w-6xl px-(--pad) pb-24 pt-[12vh]">

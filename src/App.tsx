@@ -318,7 +318,7 @@ function Shell() {
     pendingScroll.current = null;
     stopRestore.current = restoreScroll(el, t);
   };
-  useScrollingFlag(scroller, boot);
+  useScrollingFlag();
   useKeyboardScrolling(
     scroller,
     useMemo(() => () => useApp.getState().item != null || useApp.getState().paletteOpen || !!document.querySelector('[role="dialog"][aria-modal="true"]'), []),
@@ -429,7 +429,7 @@ function Shell() {
           </div>
         </div>
         {top === 'reel' && (
-          <Suspense fallback={<div className="fixed inset-0 z-30 bg-black" />}>
+          <Suspense fallback={<div className="fixed inset-0 z-[46] bg-black" />}>
             <Reel />
           </Suspense>
         )}

@@ -2,6 +2,17 @@
 
 All notable changes to Marquee are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.6.1
+
+### Scrolling on a title's page
+- **The backdrop no longer slides against the page.** It used to stay put and drift *down* while the page scrolled up, moved by JavaScript a frame behind the scroll, which made the whole page feel wobbly. It now scrolls with the page, a little slower, and fades out. The drift runs on the browser's own scroll timeline, so it stays locked to the scroll.
+- **A title's page opens below the title bar.** Search, notifications and the minimize, maximize and close buttons stay usable. The page no longer has a strip along its top that grabbed the mouse to drag the window, which used to swallow scrolling and clicks there.
+- **Cards on a title's page stop reacting to the pointer while it scrolls**, as on the main pages, so "More like this" and the other rows don't start hover effects as they slide past.
+- **A sideways swipe has to be mostly sideways to move a row.** A vertical trackpad swipe with a little drift scrolls the page instead of getting caught by a row.
+- **Cast, seasons and gallery strips never scroll up and down a few pixels** when the wheel passes over them.
+- **No yellow edge around the page** when it takes focus for keyboard scrolling.
+- The scroll position of the page behind is kept exactly while a title is open and after closing it.
+
 ## 0.6.0
 
 ### Discover

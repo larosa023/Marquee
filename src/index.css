@@ -150,6 +150,11 @@
   outline-offset: 2px;
   border-radius: var(--control-radius);
 }
+/* Containers that take focus only so the keyboard can scroll them (a title's page, the main page)
+   don't get a ring: it showed as a yellow edge around the whole page. */
+[tabindex='-1']:focus-visible {
+  outline: none;
+}
 
 ::-webkit-scrollbar {
   width: 12px;
@@ -193,11 +198,38 @@ html[data-backdrop='none'] .glass {
   box-shadow: 0 8px 24px rgb(0 0 0 / calc(var(--shadow) * 0.45));
 }
 
-/* While the page is moving, cards ignore the pointer: posters sliding under a still mouse would
-   each start a hover lift and glow, which was most of the stutter on long grids. */
-html[data-scrolling] #main [data-card],
-html[data-scrolling] #main .hover-lift {
+/* While a page is moving (the main page or a title's page), cards ignore the pointer: posters
+   sliding under a still mouse would each start a hover lift and glow, which made scrolling stutter. */
+html[data-scrolling] [data-card],
+html[data-scrolling] .hover-lift {
   pointer-events: none;
+}
+
+/* A title page's backdrop: drifts down a little (so it moves slower than the page), grows and
+   fades over the first 600 px of scrolling. Driven by the scroll timeline on the compositor. */
+.detail-backdrop {
+  transform: scale(1.04);
+  transform-origin: 50% 0%;
+}
+@supports (animation-timeline: scroll()) {
+  .detail-scroller {
+    scroll-timeline: --detail block;
+  }
+  html:not([data-motion='off']) .detail-backdrop {
+    animation: detail-backdrop linear both;
+    animation-timeline: --detail;
+    animation-range: 0 600px;
+  }
+}
+@keyframes detail-backdrop {
+  from {
+    transform: translateY(0) scale(1.04);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(240px) scale(1.14);
+    opacity: 0.25;
+  }
 }
 /* Scrollers inside overlays keep their scrolling to themselves. */
 [role='dialog'] .overflow-y-auto,

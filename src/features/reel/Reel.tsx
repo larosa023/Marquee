@@ -143,7 +143,7 @@ export default function Reel() {
   const sub = card ? credit(card) : null;
   const isSaved = !!card && (card.saved || saved.has(card.id));
   return (
-    <div className="fixed inset-0 z-30 flex flex-col bg-black text-white" onWheel={onWheel} role="dialog" aria-label="Trailer reel">
+    <div className="fixed inset-0 z-[46] flex flex-col bg-black text-white" onWheel={onWheel} role="dialog" aria-label="Trailer reel">
       <div className="drag flex items-center gap-3 px-5 py-3">
         <div className="no-drag">
           <IconButton icon="arrowLeft" label="Leave the reel" onClick={() => navigate('/home')} />

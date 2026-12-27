@@ -10,14 +10,12 @@ export function mainScroller(): HTMLElement | null {
 }
 
 /**
- * Marks `<html data-scrolling>` while the main page is moving. Cards stop reacting to the pointer
- * until it settles (see index.css), so posters sliding under a still mouse don't each start a
- * hover lift and glow: that was most of the stutter on long grids.
+ * Marks `<html data-scrolling>` while any page is moving: the main page, a title's page or any
+ * other scroller. Cards stop reacting to the pointer until it settles (see index.css), so posters
+ * sliding under a still mouse don't each start a hover lift and glow.
  */
-export function useScrollingFlag(scroller: RefObject<HTMLElement | null>, ready: unknown) {
+export function useScrollingFlag() {
   useEffect(() => {
-    const el = scroller.current;
-    if (!el) return;
     const root = document.documentElement;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onScroll = () => {
@@ -25,13 +23,14 @@ export function useScrollingFlag(scroller: RefObject<HTMLElement | null>, ready:
       clearTimeout(timer);
       timer = setTimeout(() => delete root.dataset.scrolling, 140);
     };
-    el.addEventListener('scroll', onScroll, { passive: true });
+    // Scroll events don't bubble, but they can be caught on the way down.
+    document.addEventListener('scroll', onScroll, { passive: true, capture: true });
     return () => {
       clearTimeout(timer);
       delete root.dataset.scrolling;
-      el.removeEventListener('scroll', onScroll);
+      document.removeEventListener('scroll', onScroll, { capture: true });
     };
-  }, [scroller, ready]);
+  }, []);
 }
 
 const TYPING = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
