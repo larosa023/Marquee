@@ -2,6 +2,17 @@
 
 All notable changes to Marquee are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.7.2
+
+### More accurate picks and reasons
+- **"Because you rated…" only cites titles that really resemble the pick.** To be cited, a favourite has to share a director, actor, studio or artist with it, or two of its moods, or a mood and a genre. Before, sharing a single mood was enough, which is how a 1937 cartoon short came out as "because you rated Fargo and Beck". When nothing you liked is that close, the reason names the moods and genres it matches instead.
+- **Closer favourites are cited first.** Rare things in common (a director, "slow burn") count far more than common ones ("drama"). A title from the same medium is preferred, and a second example has to be nearly as close as the first.
+- **Match percentages are more careful:**
+  - Titles with little known about them (a genre or two and nothing else) can no longer score as a near-perfect match.
+  - Short films under 40 minutes score lower, and Pick for me leaves them out of movie picks.
+  - Poorly rated titles slip a little behind well-rated ones.
+- Scores and reasons are redone the first time you open this version, so you don't have to wait for a sync.
+
 ## 0.7.1
 
 ### Pick for me

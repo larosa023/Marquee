@@ -1333,7 +1333,9 @@ mod tests {
         let d = detail(&t.ctx, ids["game"]).await.unwrap();
         assert_eq!(d["item"]["title"], "Void Drift");
         assert!(d["match_pct"].as_i64().unwrap() > 60);
-        assert!(d["why"][0].as_str().unwrap().contains("Arrival"));
+        // It shares only "space" with Arrival: too thin to say "because you rated Arrival", so
+        // the reason names the mood instead.
+        assert!(d["why"][0].as_str().unwrap().contains("space"), "{}", d["why"]);
         // Cross-media: a space game suggests the space film and album.
         let cross = &d["similar"]["cross"];
         assert!(cross["movie"].as_array().unwrap().iter().any(|c| c["title"] == "Signal Lost" || c["title"] == "Arrival"));

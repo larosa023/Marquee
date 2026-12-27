@@ -94,6 +94,8 @@ fn filter(ctx: &Ctx, o: &PickOptions) -> Result<(String, Vec<Sql>)> {
     sql.push("NOT EXISTS (SELECT 1 FROM user_events e WHERE e.item_id = i.id AND e.kind = 'dismiss')".into());
     let mut args: Vec<Sql> = vec![];
     kind_clause(&o.kind, &mut sql, &mut args)?;
+    // Short films (under 40 minutes) aren't what anyone means by "a movie".
+    sql.push("NOT (i.media = 'movie' AND i.runtime > 0 AND i.runtime < 40)".into());
     match o.mode.as_str() {
         // Something you loved: rated well or liked, or for music, played a lot.
         "again" => sql.push("(EXISTS (SELECT 1 FROM user_events e WHERE e.item_id = i.id AND ((e.kind = 'rating' AND e.value >= 3.5) OR e.kind = 'like' OR (e.kind = 'play' AND e.value >= 20))))".into()),
@@ -273,6 +275,7 @@ mod tests {
         add(&t, Media::Movie, "Short Dark", Some(90), &["dark"], -10);
         add(&t, Media::Game, "A Game", None, &["cozy"], -10);
         add(&t, Media::Movie, "Not Out", Some(80), &["cozy"], 30);
+        add(&t, Media::Movie, "A Cartoon Short", Some(9), &["cozy"], -10);
         crate::sync::rescore(&t.ctx).unwrap();
         let o = PickOptions { kind: "movie".into(), moods: vec!["t:cozy".into()], length: "short".into(), ..Default::default() };
         for _ in 0..10 {

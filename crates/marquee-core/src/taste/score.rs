@@ -135,9 +135,44 @@ fn build_evidence(db: &Db, settings: &TasteSettings) -> Result<Evidence> {
     }
     for list in ev.by_feature.values_mut() {
         list.sort_by(|a, b| b.0.total_cmp(&a.0));
-        list.truncate(4);
+        list.truncate(40);
     }
     Ok(ev)
+}
+
+/// How telling each feature is: rare ones (a director, "slow burn") say a lot, ones nearly every
+/// title has ("drama") say little. Natural log of total / with-feature, kept within 0.2..5.
+pub fn feature_idf(conn: &rusqlite::Connection) -> Result<HashMap<String, f64>> {
+    let total: f64 = conn.query_row("SELECT count(*) FROM items", [], |r| r.get::<_, i64>(0))?.max(1) as f64;
+    let mut stmt = conn.prepare("SELECT feature, count(*) FROM item_features GROUP BY feature")?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+    let mut out = HashMap::new();
+    for row in rows {
+        let (f, n) = row?;
+        out.insert(f, (total / (1.0 + n as f64)).ln().clamp(0.2, 5.0));
+    }
+    Ok(out)
+}
+
+/// Adjusts a raw similarity for things the feature match can't see. Only ever lowers a positive
+/// score, so nothing jumps up the list because of it:
+/// - sparse titles (few genres, moods or credits known) can't be a confident match;
+/// - short films (under 40 minutes) rarely suit "a movie";
+/// - poorly rated titles slip a little behind well-rated ones.
+pub fn adjust(score: f64, media: Media, feats: &[(String, f64)], rating: Option<f64>, runtime: Option<i64>) -> f64 {
+    if score <= 0.0 {
+        return score;
+    }
+    let known = feats.iter().filter(|(f, _)| matches!(f.as_bytes().first(), Some(b't' | b'g' | b'c'))).count() as f64;
+    let mut s = score * (0.45 + 0.55 * (known / 6.0).min(1.0));
+    if media == Media::Movie && runtime.is_some_and(|r| r > 0 && r < 40) {
+        s *= 0.55;
+    }
+    s *= match rating {
+        Some(r) if r > 0.0 => 0.8 + 0.2 * ((r - 5.5) / 2.5).clamp(0.0, 1.0),
+        _ => 0.93,
+    };
+    s
 }
 
 fn join_and(parts: &[String]) -> String {
@@ -150,7 +185,8 @@ fn join_and(parts: &[String]) -> String {
 }
 
 /// One or two short reasons, citing the user's actual history.
-fn reasons(item_id: i64, media: Media, features: &[(String, f64)], profile: &Profile, ev: &Evidence, dial: f64, creators: &HashMap<String, String>) -> Vec<String> {
+#[allow(clippy::too_many_arguments)]
+fn reasons(item_id: i64, media: Media, features: &[(String, f64)], profile: &Profile, ev: &Evidence, dial: f64, creators: &HashMap<String, String>, idf: &HashMap<String, f64>) -> Vec<String> {
     let mut contrib: Vec<(f64, &String)> =
         features.iter().filter_map(|(f, w)| profile.weights.get(f).map(|p| (p * w * kind_multiplier(f, dial), f))).filter(|(c, f)| *c > 0.02 && !matches!(f.as_bytes().first(), Some(b'e' | b'l' | b'n'))).collect();
     contrib.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -159,34 +195,49 @@ fn reasons(item_id: i64, media: Media, features: &[(String, f64)], profile: &Pro
     }
     let mut out = vec![];
 
-    // Reason 1: things the user did that share this title's strongest features.
-    // Prefer evidence from a different medium: that's the cross-media signature.
-    let mut picked: Vec<(i64, f64, bool)> = vec![];
-    for (c, f) in contrib.iter().take(6) {
-        for (strength, id) in ev.by_feature.get(*f).into_iter().flatten() {
-            if *id == item_id || picked.iter().any(|p| p.0 == *id) {
+    // Reason 1: things you liked that genuinely resemble this title. Each liked title is scored
+    // by everything it shares with this one, rare things counting most (a director far more than
+    // "drama"), and it's only cited when the resemblance is real: a shared creator, or several
+    // specific genres and moods. A lone shared "dark tone" doesn't make a 1937 cartoon "because
+    // you rated Fargo".
+    // Per liked title: total resemblance, shared (creators, moods, genres), and how much you liked it.
+    let mut shared: HashMap<i64, (f64, [usize; 3], f64)> = HashMap::new();
+    for (f, w) in features {
+        let (kind, slot) = match f.as_bytes().first() {
+            Some(b'c') => (3.0, 0),
+            Some(b't') => (1.0, 1),
+            Some(b'g') => (0.6, 2),
+            _ => continue,
+        };
+        if profile.weights.get(f).copied().unwrap_or(0.0) <= 0.0 {
+            continue; // Sharing something you don't care for is no reason.
+        }
+        let weight = kind * idf.get(f).copied().unwrap_or(1.0) * w;
+        for (strength, id) in ev.by_feature.get(f).into_iter().flatten() {
+            if *id == item_id {
                 continue;
             }
-            let Some((_, m)) = ev.phrase.get(id) else { continue };
-            let other_medium = *m != media && !(matches!(m, Media::Artist) && media == Media::Album);
-            picked.push((*id, c * strength * if other_medium { 1.35 } else { 1.0 }, other_medium));
+            let e = shared.entry(*id).or_insert((0.0, [0; 3], *strength));
+            e.0 += weight;
+            e.1[slot] += 1;
         }
     }
-    picked.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let mut cited: Vec<String> = vec![];
-    let mut cited_media: HashSet<Media> = HashSet::new();
-    for (id, _, _) in &picked {
-        let (phrase, m) = &ev.phrase[id];
-        // Two examples at most, from different media where possible.
-        if cited.len() == 1 && cited_media.contains(m) && picked.iter().any(|p| !cited_media.contains(&ev.phrase[&p.0].1)) {
-            continue;
-        }
-        cited.push(phrase.clone());
-        cited_media.insert(*m);
-        if cited.len() == 2 {
-            break;
-        }
-    }
+    let mut picked: Vec<(i64, f64)> = shared
+        .into_iter()
+        // Real resemblance: a shared creator, two shared moods, or a mood and a genre.
+        .filter(|(id, (_, [c, t, g], _))| ev.phrase.contains_key(id) && (*c >= 1 || *t >= 2 || (*t >= 1 && *g >= 1)))
+        .map(|(id, (total, _, strength))| {
+            // Same medium reads most naturally ("because you rated Alien" for a horror film);
+            // another medium has to resemble it more closely to be cited.
+            let m = ev.phrase[&id].1;
+            let same = m == media || (m == Media::Artist && media == Media::Album);
+            (id, total * strength.sqrt() * if same { 1.0 } else { 0.7 })
+        })
+        .collect();
+    picked.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    // A second example has to be nearly as close as the first.
+    let best = picked.first().map(|p| p.1).unwrap_or(0.0);
+    let cited: Vec<String> = picked.iter().filter(|p| p.1 >= best * 0.6).take(2).map(|p| ev.phrase[&p.0].0.clone()).collect();
     if !cited.is_empty() {
         out.push(format!("Because you {}", join_and(&cited)));
     }
@@ -249,13 +300,14 @@ pub fn score_all(db: &Db) -> Result<usize> {
     };
 
     // Only the creators list is needed from each item's data, not the whole document.
-    let mut items: Vec<(i64, Media, Option<String>, Option<String>)> = vec![];
+    #[allow(clippy::type_complexity)]
+    let mut items: Vec<(i64, Media, Option<String>, Option<String>, Option<f64>, Option<i64>)> = vec![];
     {
-        let mut stmt = conn.prepare("SELECT id, media, release_date, json_extract(data, '$.creators') FROM items WHERE media != 'artist'")?;
-        for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?)))? {
-            let (id, media, date, creators) = row?;
+        let mut stmt = conn.prepare("SELECT id, media, release_date, json_extract(data, '$.creators'), rating, runtime FROM items WHERE media != 'artist'")?;
+        for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<f64>>(4)?, r.get::<_, Option<i64>>(5)?)))? {
+            let (id, media, date, creators, rating, runtime) = row?;
             if let Some(m) = Media::parse(&media) {
-                items.push((id, m, date, creators));
+                items.push((id, m, date, creators, rating, runtime));
             }
         }
     }
@@ -270,18 +322,19 @@ pub fn score_all(db: &Db) -> Result<usize> {
     }
     let today_date = chrono::NaiveDate::parse_from_str(&today, "%Y-%m-%d").ok();
 
+    let idf = feature_idf(&conn)?;
     let tx = conn.unchecked_transaction()?;
     tx.execute("DELETE FROM scores", [])?;
     let mut count = 0;
     {
         let mut ins = tx.prepare_cached("INSERT INTO scores (item_id, score, match_pct, why, computed_at) VALUES (?1, ?2, ?3, ?4, ?5)")?;
         let none = vec![];
-        for (id, media, date, creators_json) in &items {
+        for (id, media, date, creators_json, rating, runtime) in &items {
             let feats: &Vec<(String, f64)> = all_feats.get(id).unwrap_or(&none);
             if dismissed.contains(id) || feats.iter().any(|(f, _)| blocked.contains(f.as_str())) {
                 continue; // no score row = never recommended
             }
-            let mut score = similarity(&profile, feats, settings.dial);
+            let mut score = adjust(similarity(&profile, feats, settings.dial), *media, feats, *rating, *runtime);
             let r = profile.reference;
             if let Some(b) = similar_boost.get(id) {
                 score += 0.12 * r * b;
@@ -313,7 +366,7 @@ pub fn score_all(db: &Db) -> Result<usize> {
                     .iter()
                     .filter_map(|c| c["name"].as_str().map(|n| (format!("c:{}", slug(n)), n.to_string())))
                     .collect();
-                reasons(*id, *media, feats, &profile, &evidence, settings.dial, &creators)
+                reasons(*id, *media, feats, &profile, &evidence, settings.dial, &creators, &idf)
             };
             let pct = if profile.is_empty() || feats.is_empty() { None } else { Some(match_pct(score, r)) };
             ins.execute(params![id, score, pct.unwrap_or(-1), serde_json::to_string(&why)?, now_ts])?;
@@ -336,9 +389,10 @@ pub fn score_item(db: &Db, item_id: i64) -> Result<(i64, Vec<String>)> {
     let feats = crate::store::item_features(&conn, item_id)?;
     let item = crate::store::get_item(&conn, item_id)?;
     let creators: HashMap<String, String> = item.data["creators"].as_array().cloned().unwrap_or_default().iter().filter_map(|c| c["name"].as_str().map(|n| (format!("c:{}", slug(n)), n.to_string()))).collect();
-    let score = similarity(&profile, &feats, settings.dial);
+    let score = adjust(similarity(&profile, &feats, settings.dial), item.media, &feats, item.rating, item.runtime);
     let pct = match_pct(score, profile.reference);
-    let why = reasons(item_id, item.media, &feats, &profile, &evidence, settings.dial, &creators);
+    let idf = feature_idf(&conn)?;
+    let why = reasons(item_id, item.media, &feats, &profile, &evidence, settings.dial, &creators, &idf);
     conn.execute(
         "INSERT INTO scores (item_id, score, match_pct, why, computed_at) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (item_id) DO UPDATE SET score = max(score, excluded.score), match_pct = max(match_pct, excluded.match_pct), why = excluded.why, computed_at = excluded.computed_at",
@@ -491,7 +545,7 @@ mod tests {
     fn every_pick_says_why_using_real_history() {
         let (w, ids) = world();
         let dune = row(&w.db, ids["dune"]);
-        assert!(dune.1 >= 90, "{dune:?}");
+        assert!(dune.1 >= 85, "{dune:?}");
         assert!((1..=2).contains(&dune.2.len()));
         assert!(dune.2[0].starts_with("Because you "), "{:?}", dune.2);
         assert!(dune.2[0].contains("*Arrival* 5★") || dune.2[0].contains("*Blade Runner 2049* 4½★"), "{:?}", dune.2);
@@ -565,6 +619,26 @@ mod tests {
         let thin = similarity(&p, &[("t:space".into(), 1.0)], 0.35);
         let rich = similarity(&p, &[("t:space".into(), 1.0), ("t:slow-burn".into(), 1.0), ("g:sci-fi".into(), 1.0)], 0.35);
         assert!(rich > thin * 1.4, "{rich} vs {thin}");
+    }
+
+    #[test]
+    fn a_title_sharing_one_mood_with_a_favourite_is_not_because_of_it() {
+        let (w, _) = world();
+        // An old cartoon short that's "atmospheric" like Outer Wilds, and nothing else alike.
+        let short = add(&w.db, Media::Movie, "The Old Mill", &["Animation", "Family"], &["atmospheric"], ("", ""));
+        score_all(&w.db).unwrap();
+        let (_, _, why) = row(&w.db, short);
+        assert!(!why.iter().any(|r| r.starts_with("Because you")), "{why:?}");
+    }
+
+    #[test]
+    fn shorts_sparse_titles_and_poor_ratings_score_lower() {
+        let feats: Vec<(String, f64)> = ["t:space", "t:slow-burn", "t:melancholic", "g:sci-fi", "g:drama", "c:someone"].iter().map(|f| (f.to_string(), 1.0)).collect();
+        let feature = adjust(1.0, Media::Movie, &feats, Some(8.0), Some(115));
+        assert!(adjust(1.0, Media::Movie, &feats, Some(8.0), Some(9)) < feature * 0.6, "a 9-minute short");
+        assert!(adjust(1.0, Media::Movie, &feats[..1], Some(8.0), Some(115)) < feature * 0.6, "one known feature");
+        assert!(adjust(1.0, Media::Movie, &feats, Some(4.0), Some(115)) < feature * 0.85, "poorly rated");
+        assert_eq!(adjust(-0.5, Media::Movie, &feats, Some(2.0), Some(5)), -0.5, "never raises or reshapes a negative score");
     }
 
     fn cand(id: i64, score: f64, media: &str, feats: &[&str]) -> Candidate {

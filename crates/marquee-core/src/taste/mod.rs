@@ -59,3 +59,6 @@ pub fn kind_multiplier(feature: &str, dial: f64) -> f64 {
         _ => 0.5,
     }
 }
+
+/// Bumped whenever scoring or reasons change, so stored scores are redone on the next launch.
+pub const SCORE_VERSION: i64 = 2;

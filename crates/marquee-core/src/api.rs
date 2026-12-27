@@ -206,7 +206,16 @@ pub async fn dispatch(ctx: &Arc<Ctx>, method: &str, p: Value) -> Result<Value> {
     let c: &Ctx = ctx;
     Ok(match method {
         // ------------------------------------------------------------ app
-        "bootstrap" => bootstrap(c)?,
+        "bootstrap" => {
+            let v = bootstrap(c)?;
+            // After an update that changes how matches are scored, rescore right away rather
+            // than showing old percentages and reasons until the next sync.
+            if store::setting_or::<i64>(&c.db, "score_version", 0) != crate::taste::SCORE_VERSION {
+                store::set_setting(&c.db, "score_version", &json!(crate::taste::SCORE_VERSION))?;
+                rescore_soon(ctx);
+            }
+            v
+        }
         "settings.set" => {
             let key = text(&p, "key")?;
             store::set_setting(&c.db, key, &p["value"])?;
