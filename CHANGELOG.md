@@ -2,6 +2,13 @@
 
 All notable changes to Marquee are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.7.1
+
+### Pick for me
+- **Genres and moods now match the kind you're picking.** Movies, shows and anime offer their own genres (horror, comedy, sci-fi…) and the moods that actually occur for them. Games offer RPGs, platformers, co-op and the like, and albums and songs offer music genres and sounds. Before, every kind got the same mixed list of moods, so a movie pick offered "groove" and "electronics".
+- **A Genre group** sits above Mood. A pick matches any of the genres you choose *and* any of the moods, so Horror + Slow burns finds slow-burn horror.
+- Genres and moods you like are marked with a heart. Each list shows ten, with the rest a click away, and switching kind starts the filters fresh.
+
 ## 0.7.0
 
 ### Pick for me

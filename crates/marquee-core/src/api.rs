@@ -296,6 +296,7 @@ pub async fn dispatch(ctx: &Arc<Ctx>, method: &str, p: Value) -> Result<Value> {
             let skip: Vec<i64> = p["skip"].as_array().map(|a| a.iter().filter_map(|v| v.as_i64()).collect()).unwrap_or_default();
             json!(feeds::surprise_in(c, media, anime, p["upcoming"].as_bool().unwrap_or(false), &skip)?)
         }
+        "picker.facets" => crate::picker::facets(c, p["kind"].as_str().unwrap_or("any"))?,
         "pick" => crate::picker::pick(c, &serde_json::from_value(p.clone()).unwrap_or_default()).await?,
         "quick_rate" => json!(feeds::quick_rate(c, p["limit"].as_u64().unwrap_or(24) as usize)?),
         "today" => json!(feeds::today_releases(c, p["limit"].as_i64().unwrap_or(8))?),

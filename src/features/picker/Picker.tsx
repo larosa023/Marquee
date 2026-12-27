@@ -55,14 +55,17 @@ interface PickResult {
   total: number;
   song: Song | null;
 }
-interface Mood {
+interface Facet {
   feature: string;
   label: string;
+  count: number;
+  liked: boolean;
 }
 
 export default function Picker({ initial }: { initial?: string }) {
   const start = (KINDS.some((k) => k.value === initial) ? initial : 'any') as Kind;
   const [kind, setKind] = useState<Kind>(start);
+  const [genres, setGenres] = useState<string[]>([]);
   const [moods, setMoods] = useState<string[]>([]);
   const [length, setLength] = useState<'any' | 'short' | 'medium' | 'long'>('any');
   const [mode, setMode] = useState<'new' | 'again'>('new');
@@ -77,7 +80,16 @@ export default function Picker({ initial }: { initial?: string }) {
   const [shown, setShown] = useState<{ card: Card; song: Song | null } | null>(null);
   const [landed, setLanded] = useState(0);
   const seen = useRef<number[]>([]);
-  const moodList = useQuery({ queryKey: ['discover', 'moods', 'picker'], queryFn: () => api<Mood[]>('discover.moods', { limit: 14 }), staleTime: 300_000 });
+  // The genres and moods that exist for this kind: horror and comedy for films, RPGs and co-op
+  // for games, funk and dreamy for music.
+  const facets = useQuery({ queryKey: ['picker', 'facets', kind], queryFn: () => api<{ genres: Facet[]; moods: Facet[] }>('picker.facets', { kind }), staleTime: 300_000, placeholderData: (prev) => prev });
+  const chooseKind = (k: Kind) => {
+    if (k === kind) return;
+    // A film genre means nothing for an album; start the new kind clean.
+    setGenres([]);
+    setMoods([]);
+    setKind(k);
+  };
   const myServices = useApp((s) => setting<number[]>(s.boot?.settings, 'my_providers', []).length);
   const watchable = kind === 'movie' || kind === 'tv' || kind === 'anime' || kind === 'any';
 
@@ -91,7 +103,7 @@ export default function Picker({ initial }: { initial?: string }) {
     setSpinning(true);
     setError(null);
     try {
-      const params = { kind, moods, length, mode, services: services && watchable, upcoming, decade: decade === 'any' ? null : Number(decade), wild, skip: seen.current };
+      const params = { kind, genres, moods, length, mode, services: services && watchable, upcoming, decade: decade === 'any' ? null : Number(decade), wild, skip: seen.current };
       let r = await api<PickResult>('pick', params);
       if (!r.pick && seen.current.length) {
         // Out of fresh ones: start the cycle again.
@@ -108,7 +120,7 @@ export default function Picker({ initial }: { initial?: string }) {
       setError(errorMessage(e));
       setSpinning(false);
     }
-  }, [spinning, kind, moods, length, mode, services, watchable, upcoming, decade, wild]);
+  }, [spinning, kind, genres, moods, length, mode, services, watchable, upcoming, decade, wild]);
 
   // A new pick whenever a filter changes.
   const first = useRef(true);
@@ -121,7 +133,7 @@ export default function Picker({ initial }: { initial?: string }) {
     const t = setTimeout(() => void spin(), 180);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, moods, length, mode, services, upcoming, decade, wild]);
+  }, [kind, genres, moods, length, mode, services, upcoming, decade, wild]);
 
   const spinRef = useRef(spin);
   spinRef.current = spin;
@@ -155,7 +167,7 @@ export default function Picker({ initial }: { initial?: string }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [spin]);
 
-  const toggleMood = (f: string) => setMoods((m) => (m.includes(f) ? m.filter((x) => x !== f) : [...m, f]));
+  const toggle = (set: typeof setMoods) => (f: string) => set((m) => (m.includes(f) ? m.filter((x) => x !== f) : [...m, f]));
   const lengths = LENGTHS[kind];
   const empty = result && !result.pick;
 
@@ -175,7 +187,7 @@ export default function Picker({ initial }: { initial?: string }) {
                 type="button"
                 role="radio"
                 aria-checked={kind === k.value}
-                onClick={() => setKind(k.value)}
+                onClick={() => chooseKind(k.value)}
                 className={cx('inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[14px] font-medium transition-colors', kind === k.value ? 'bg-accent text-on-accent' : 'hairline bg-surface text-subtext hover:bg-hover hover:text-text')}
               >
                 <Icon name={k.icon} size={15} />
@@ -251,20 +263,8 @@ export default function Picker({ initial }: { initial?: string }) {
               </Chip>
             </div>
           </Group>
-          <Group title="Mood" hint={moods.length ? `${moods.length} chosen: any of them` : 'Any'}>
-            <div className="flex flex-wrap gap-1.5">
-              {(moodList.data ?? []).map((m) => (
-                <Chip key={m.feature} selected={moods.includes(m.feature)} onClick={() => toggleMood(m.feature)}>
-                  <span className="capitalize">{m.label}</span>
-                </Chip>
-              ))}
-              {moods.length > 0 && (
-                <button type="button" className="px-2 text-[13px] text-subtext hover:text-text" onClick={() => setMoods([])}>
-                  Clear
-                </button>
-              )}
-            </div>
-          </Group>
+          <FacetGroup title="Genre" items={facets.data?.genres} chosen={genres} onToggle={toggle(setGenres)} onClear={() => setGenres([])} />
+          <FacetGroup title="Mood" items={facets.data?.moods} chosen={moods} onToggle={toggle(setMoods)} onClear={() => setMoods([])} />
           <Group title="Length">
             <div className="grid grid-cols-2 gap-1.5">
               <Chip selected={length === 'any'} onClick={() => setLength('any')}>
@@ -309,6 +309,38 @@ export default function Picker({ initial }: { initial?: string }) {
         </aside>
       </div>
     </div>
+  );
+}
+
+/** A set of genre or mood chips: any of the chosen ones will do. Shows ten, with the rest a click away. */
+function FacetGroup({ title, items, chosen, onToggle, onClear }: { title: string; items: Facet[] | undefined; chosen: string[]; onToggle: (f: string) => void; onClear: () => void }) {
+  const [more, setMore] = useState(false);
+  if (items && items.length === 0) return null;
+  const shown = more ? (items ?? []) : (items ?? []).slice(0, 10);
+  // Anything chosen stays visible even when the list is folded.
+  const hidden = (items ?? []).filter((f) => chosen.includes(f.feature) && !shown.includes(f));
+  return (
+    <Group title={title} hint={chosen.length ? (chosen.length === 1 ? '1 chosen' : `${chosen.length} chosen: any of them`) : 'Any'}>
+      <div className="flex flex-wrap gap-1.5">
+        {!items && Array.from({ length: 6 }, (_, i) => <span key={i} className="skeleton h-8 w-20 rounded-full" />)}
+        {[...shown, ...hidden].map((f) => (
+          <Chip key={f.feature} selected={chosen.includes(f.feature)} onClick={() => onToggle(f.feature)}>
+            <span className="capitalize">{f.label}</span>
+            {f.liked && <Icon name="heart" size={11} className="ml-1 opacity-70" />}
+          </Chip>
+        ))}
+        {(items?.length ?? 0) > 10 && (
+          <button type="button" className="px-2 text-[13px] text-subtext hover:text-text" onClick={() => setMore((m) => !m)}>
+            {more ? 'Fewer' : `${items!.length - 10} more`}
+          </button>
+        )}
+        {chosen.length > 0 && (
+          <button type="button" className="px-2 text-[13px] text-subtext hover:text-text" onClick={onClear}>
+            Clear
+          </button>
+        )}
+      </div>
+    </Group>
   );
 }
 

@@ -29,6 +29,18 @@ describe('Pick for me', () => {
     await waitFor(() => expect(lastPick()?.mode).toBe('again'));
   });
 
+  it('offers the genres and moods of the chosen kind, and filters by both', async () => {
+    await boot();
+    renderApp(<Picker initial="movie" />);
+    await userEvent.click(await screen.findByRole('button', { name: /horror/i }));
+    await waitFor(() => expect(lastPick()?.genres).toEqual(['g:horror']));
+    expect(screen.queryByRole('button', { name: /groove/i })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('radio', { name: 'Album' }));
+    expect(await screen.findByRole('button', { name: /funk/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /horror/i })).not.toBeInTheDocument();
+    await waitFor(() => expect(lastPick()).toMatchObject({ kind: 'album', genres: [] }));
+  });
+
   it('a song pick names the track and offers to play it', async () => {
     await boot();
     renderApp(<Picker initial="song" />);

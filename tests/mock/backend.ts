@@ -238,6 +238,15 @@ export function createBackend(options: MockOptions = (globalThis as any).__MOCK_
           related: person ? undefined : [{ feature: 't:melancholic', label: 'melancholy' }],
         };
       }
+      case 'picker.facets': {
+        const music = p.kind === 'album' || p.kind === 'song';
+        const games = p.kind === 'game';
+        const f = (feature: string, label: string, liked = false) => ({ feature, label, count: 5, liked });
+        return {
+          genres: music ? [f('g:funk', 'funk'), f('g:shoegaze', 'shoegaze')] : games ? [f('g:rpg', 'RPGs'), f('g:platformer', 'platformer')] : [f('g:horror', 'horror', true), f('g:comedy', 'comedy'), f('g:sci-fi', 'sci-fi')],
+          moods: music ? [f('t:groovy', 'groove'), f('t:dreamy', 'dreamy moods')] : games ? [f('t:co-op', 'co-op'), f('t:cozy', 'cozy vibes')] : [f('t:dark', 'dark tone', true), f('t:slow-burn', 'slow burns')],
+        };
+      }
       case 'pick': {
         const pool = visible().filter((c) => (p.kind === 'any' || !p.kind ? true : p.kind === 'song' ? c.media === 'album' : p.kind === 'anime' ? !!c.meta?.anime : c.media === p.kind) && !(p.skip ?? []).includes(c.id) && (p.mode === 'again' ? c.done : !c.done));
         const pick = pool[0] ?? null;

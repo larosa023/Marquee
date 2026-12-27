@@ -9,7 +9,7 @@ use crate::error::{Error, Result};
 use crate::feeds::{has_taste, in_list, IS_ANIME, NOT_DONE};
 use crate::model::*;
 use crate::store::{self, cards, CARD_FROM};
-use crate::taste;
+use crate::taste::{self, vocab};
 use rand::seq::SliceRandom;
 use rand::Rng;
 use rusqlite::types::Value as Sql;
@@ -21,7 +21,9 @@ use serde_json::{json, Value};
 pub struct PickOptions {
     /// movie, tv, anime, game, album, song or any.
     pub kind: String,
-    /// Mood or genre features; a pick needs at least one.
+    /// Genre features (`g:horror`); a pick needs at least one of them.
+    pub genres: Vec<String>,
+    /// Mood features (`t:cozy`); a pick needs at least one of them too.
     pub moods: Vec<String>,
     /// any, short, medium or long. What that means depends on the kind.
     pub length: String,
@@ -68,12 +70,9 @@ fn length_clause(kind: &str, length: &str) -> Option<String> {
     Some(clause.to_string())
 }
 
-/// The WHERE clause and its arguments for a set of options.
-fn filter(ctx: &Ctx, o: &PickOptions) -> Result<(String, Vec<Sql>)> {
-    let mut sql = vec!["i.media != 'artist'".to_string(), "i.poster IS NOT NULL".into()];
-    sql.push("NOT EXISTS (SELECT 1 FROM user_events e WHERE e.item_id = i.id AND e.kind = 'dismiss')".into());
-    let mut args: Vec<Sql> = vec![];
-    match o.kind.as_str() {
+/// Adds the clause for a kind of title (movie, tv, anime, game, album, song or any).
+fn kind_clause(kind: &str, sql: &mut Vec<String>, args: &mut Vec<Sql>) -> Result<()> {
+    match kind {
         "" | "any" => {}
         "anime" => sql.push(format!("i.media IN ('tv', 'movie') AND {IS_ANIME}")),
         "song" => sql.push("i.media = 'album'".into()),
@@ -86,6 +85,15 @@ fn filter(ctx: &Ctx, o: &PickOptions) -> Result<(String, Vec<Sql>)> {
             }
         }
     }
+    Ok(())
+}
+
+/// The WHERE clause and its arguments for a set of options.
+fn filter(ctx: &Ctx, o: &PickOptions) -> Result<(String, Vec<Sql>)> {
+    let mut sql = vec!["i.media != 'artist'".to_string(), "i.poster IS NOT NULL".into()];
+    sql.push("NOT EXISTS (SELECT 1 FROM user_events e WHERE e.item_id = i.id AND e.kind = 'dismiss')".into());
+    let mut args: Vec<Sql> = vec![];
+    kind_clause(&o.kind, &mut sql, &mut args)?;
     match o.mode.as_str() {
         // Something you loved: rated well or liked, or for music, played a lot.
         "again" => sql.push("(EXISTS (SELECT 1 FROM user_events e WHERE e.item_id = i.id AND ((e.kind = 'rating' AND e.value >= 3.5) OR e.kind = 'like' OR (e.kind = 'play' AND e.value >= 20))))".into()),
@@ -98,9 +106,12 @@ fn filter(ctx: &Ctx, o: &PickOptions) -> Result<(String, Vec<Sql>)> {
             }
         }
     }
-    if !o.moods.is_empty() {
-        sql.push(format!("EXISTS (SELECT 1 FROM item_features x WHERE x.item_id = i.id AND x.feature IN ({}))", in_list(o.moods.len())));
-        args.extend(o.moods.iter().map(|m| t(m)));
+    // Any of the chosen genres, and any of the chosen moods.
+    for set in [&o.genres, &o.moods] {
+        if !set.is_empty() {
+            sql.push(format!("EXISTS (SELECT 1 FROM item_features x WHERE x.item_id = i.id AND x.feature IN ({}))", in_list(set.len())));
+            args.extend(set.iter().map(|m| t(m)));
+        }
     }
     if let Some(c) = length_clause(&o.kind, &o.length) {
         sql.push(c);
@@ -108,7 +119,7 @@ fn filter(ctx: &Ctx, o: &PickOptions) -> Result<(String, Vec<Sql>)> {
     if o.services {
         let mine: Vec<i64> = store::setting_or(&ctx.db, "my_providers", vec![]);
         if mine.is_empty() {
-            return Err(Error::msg("Choose your streaming services in Settings → General first."));
+            return Err(Error::msg("Choose your streaming services in Settings → Streaming services first."));
         }
         sql.push(format!("EXISTS (SELECT 1 FROM json_each(i.data, '$.providers.stream') p WHERE json_extract(p.value, '$.id') IN ({}))", mine.iter().map(|m| m.to_string()).collect::<Vec<_>>().join(",")));
     }
@@ -165,6 +176,31 @@ pub async fn pick(ctx: &Ctx, o: &PickOptions) -> Result<Value> {
     };
     let song = if o.kind == "song" { song_from(ctx, pick_id).await? } else { None };
     Ok(json!({ "pick": pick, "reel": reel, "total": total, "song": song }))
+}
+
+/// The genres and moods that actually occur for a kind of title, most common first, so the
+/// picker offers horror and comedy for films, RPGs and co-op for games, and shoegaze and
+/// groove for music, rather than one list for everything.
+pub fn facets(ctx: &Ctx, kind: &str) -> Result<Value> {
+    let mut sql = vec!["i.media != 'artist'".to_string(), "i.poster IS NOT NULL".into()];
+    let mut args: Vec<Sql> = vec![];
+    kind_clause(kind, &mut sql, &mut args)?;
+    let conn = ctx.db.lock();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT f.feature, count(*) AS n, COALESCE((SELECT weight FROM taste_profile p WHERE p.feature = f.feature), 0) AS w
+         FROM item_features f JOIN items i ON i.id = f.item_id
+         WHERE (f.feature LIKE 'g:%' OR f.feature LIKE 't:%') AND f.feature NOT IN ('t:short', 't:anime', 'g:anime', 'g:animation') AND {}
+         GROUP BY f.feature HAVING n >= 3 ORDER BY n DESC",
+        sql.join(" AND ")
+    ))?;
+    let rows: Vec<(String, i64, f64)> = stmt.query_map(rusqlite::params_from_iter(args.iter()), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
+    let entry = |(f, n, w): &(String, i64, f64)| json!({ "feature": f, "label": vocab::label(f), "count": n, "liked": *w > 0.0 });
+    let genres: Vec<Value> = rows.iter().filter(|r| r.0.starts_with("g:")).take(18).map(entry).collect();
+    // Moods: the ones you like first among the common ones, so the list is about you.
+    let mut moods: Vec<&(String, i64, f64)> = rows.iter().filter(|r| r.0.starts_with("t:")).take(30).collect();
+    moods.sort_by(|a, b| (b.2 > 0.0).cmp(&(a.2 > 0.0)).then(b.1.cmp(&a.1)));
+    let moods: Vec<Value> = moods.into_iter().take(16).map(entry).collect();
+    Ok(json!({ "genres": genres, "moods": moods }))
 }
 
 /// A random index from `ids`, weighted toward the front. `spread` is how many ranks it takes for
@@ -289,6 +325,46 @@ mod tests {
         let r = pick(&t.ctx, &PickOptions { kind: "game".into(), ..Default::default() }).await.unwrap();
         assert!(r["pick"].is_null());
         assert_eq!(r["total"], 0);
+    }
+
+    #[tokio::test]
+    async fn each_kind_offers_its_own_genres_and_moods() {
+        let t = ctx();
+        for i in 0..3 {
+            let mut d = ItemDraft::new(Media::Movie, format!("Scary {i}")).id("test", 300 + i);
+            d.poster = Some("https://example.test/p.jpg".into());
+            d.genres = vec!["Horror".into()];
+            d.tags = vec!["dark".into()];
+            store::upsert_item(&t.ctx.db.lock(), &d).unwrap();
+            let mut d = ItemDraft::new(Media::Album, format!("Groovy {i}")).id("test", 400 + i);
+            d.poster = Some("https://example.test/p.jpg".into());
+            d.genres = vec!["Funk".into()];
+            d.tags = vec!["groovy".into()];
+            store::upsert_item(&t.ctx.db.lock(), &d).unwrap();
+        }
+        let movie = facets(&t.ctx, "movie").unwrap();
+        let feats = |v: &Value, k: &str| v[k].as_array().unwrap().iter().map(|g| g["feature"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert!(feats(&movie, "genres").contains(&"g:horror".to_string()));
+        assert!(!feats(&movie, "genres").contains(&"g:funk".to_string()));
+        assert!(!feats(&movie, "moods").iter().any(|f| f == "t:groovy"), "music moods stay out of films");
+        let album = facets(&t.ctx, "song").unwrap();
+        assert!(feats(&album, "genres").contains(&"g:funk".to_string()));
+    }
+
+    #[tokio::test]
+    async fn genre_and_mood_must_both_match() {
+        let t = ctx();
+        let both = add(&t, Media::Movie, "Cozy Horror", Some(95), &["cozy"], -10);
+        {
+            let conn = t.ctx.db.lock();
+            conn.execute("INSERT INTO item_features (item_id, feature, weight) VALUES (?1, 'g:horror', 1)", [both]).unwrap();
+        }
+        add(&t, Media::Movie, "Just Cozy", Some(95), &["cozy"], -10);
+        crate::sync::rescore(&t.ctx).unwrap();
+        let o = PickOptions { kind: "movie".into(), genres: vec!["g:horror".into()], moods: vec!["t:cozy".into()], ..Default::default() };
+        for _ in 0..6 {
+            assert_eq!(pick(&t.ctx, &o).await.unwrap()["pick"]["id"], both);
+        }
     }
 
     #[test]
