@@ -10,6 +10,10 @@ It answers three questions:
 
 Taste crosses media: a film you love can suggest a game or an album with the same mood.
 
+![Marquee: Home, Discover, Pick for me and a title page, with sample data](docs/preview.gif)
+
+_A 16-second look around with sample data, at the app's default window size (1360 × 860). [Watch it as an MP4](docs/preview.mp4)._
+
 Marquee is part of the [Hangar](https://github.com/larosa023/Hangar) suite and also works fully by itself. Everything stays on your PC: there is no Marquee server and no telemetry.
 
 ## Screenshots
