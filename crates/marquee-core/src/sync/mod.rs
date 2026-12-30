@@ -548,6 +548,9 @@ pub async fn refresh_collections(ctx: &Ctx) -> Result<usize> {
 pub fn rescore(ctx: &Ctx) -> Result<usize> {
     taste::profile::rebuild(&ctx.db)?;
     let n = taste::score::score_all(&ctx.db)?;
+    // A sync can grow the library a lot: keep the query planner's statistics in step (cheap, and
+    // skipped when nothing much changed).
+    crate::db::optimize(&ctx.db.lock());
     ctx.emit("taste:updated", json!({ "scored": n }));
     Ok(n)
 }

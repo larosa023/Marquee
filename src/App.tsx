@@ -89,6 +89,19 @@ function Page({ path }: { path: string }) {
   }
 }
 
+/** The update dialog's code (it lives with Settings) is only fetched the first time it opens. */
+function UpdateDialog() {
+  const open = useApp((s) => s.updateOpen);
+  const [wanted, setWanted] = useState(open);
+  if (open && !wanted) setWanted(true);
+  if (!wanted) return null;
+  return (
+    <Suspense fallback={null}>
+      <UpdateModal />
+    </Suspense>
+  );
+}
+
 function PageFallback() {
   return (
     <div className="px-(--pad) pt-4" aria-busy="true">
@@ -447,9 +460,7 @@ function Shell() {
         </AnimatePresence>
         <CommandPalette />
         <CrashNotice />
-        <Suspense fallback={null}>
-          <UpdateModal />
-        </Suspense>
+        <UpdateDialog />
       </LayoutGroup>
     );
   }

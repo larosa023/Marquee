@@ -37,8 +37,10 @@ pub fn match_pct(score: f64, reference: f64) -> i64 {
 
 /// The user's history, indexed for writing reasons.
 struct Evidence {
-    /// feature -> strongest (contribution, item id) pairs
-    by_feature: HashMap<String, Vec<(f64, i64)>>,
+    /// feature -> strongest (contribution, item id, position in `ids`) triples
+    by_feature: HashMap<String, Vec<(f64, i64, usize)>>,
+    /// Every cited item's id, so per-title tallies can live in a plain array (see `Tally`).
+    ids: Vec<i64>,
     /// item id -> how to describe what the user did with it
     phrase: HashMap<i64, (String, Media)>,
     creator_names: HashMap<String, String>,
@@ -105,7 +107,7 @@ fn build_evidence(db: &Db, settings: &TasteSettings) -> Result<Evidence> {
         by_item.entry(e.item_id).or_default().push(e);
     }
     let conn = db.lock();
-    let mut ev = Evidence { by_feature: HashMap::new(), phrase: HashMap::new(), creator_names: HashMap::new() };
+    let mut ev = Evidence { by_feature: HashMap::new(), ids: vec![], phrase: HashMap::new(), creator_names: HashMap::new() };
     let mut title_stmt = conn.prepare_cached("SELECT title, data FROM items WHERE id = ?1")?;
     let mut feat_stmt = conn.prepare_cached("SELECT feature, weight FROM item_features WHERE item_id = ?1")?;
     for (id, evs) in &by_item {
@@ -117,6 +119,8 @@ fn build_evidence(db: &Db, settings: &TasteSettings) -> Result<Evidence> {
         let media = evs[0].media;
         let Some(phrase) = phrase_for(&title, media, evs) else { continue };
         ev.phrase.insert(*id, (phrase, media));
+        let slot = ev.ids.len();
+        ev.ids.push(*id);
         let data: Value = serde_json::from_str(&data).unwrap_or(Value::Null);
         for c in data["creators"].as_array().into_iter().flatten() {
             if let Some(name) = c["name"].as_str() {
@@ -130,7 +134,7 @@ fn build_evidence(db: &Db, settings: &TasteSettings) -> Result<Evidence> {
                 continue;
             }
             let list = ev.by_feature.entry(f).or_default();
-            list.push((a * w, *id));
+            list.push((a * w, *id, slot));
         }
     }
     for list in ev.by_feature.values_mut() {
@@ -184,9 +188,23 @@ fn join_and(parts: &[String]) -> String {
     }
 }
 
+/// Per liked title, while writing one title's reasons: total resemblance, shared (creators, moods,
+/// genres), and how much you liked it. Indexed by position in `Evidence::ids` and reused from one
+/// title to the next, which keeps scoring a whole library quick.
+struct Tally {
+    slots: Vec<Option<(f64, [usize; 3], f64)>>,
+    touched: Vec<usize>,
+}
+
+impl Tally {
+    fn new(ev: &Evidence) -> Self {
+        Tally { slots: vec![None; ev.ids.len()], touched: vec![] }
+    }
+}
+
 /// One or two short reasons, citing the user's actual history.
 #[allow(clippy::too_many_arguments)]
-fn reasons(item_id: i64, media: Media, features: &[(String, f64)], profile: &Profile, ev: &Evidence, dial: f64, creators: &HashMap<String, String>, idf: &HashMap<String, f64>) -> Vec<String> {
+fn reasons(item_id: i64, media: Media, features: &[(String, f64)], profile: &Profile, ev: &Evidence, dial: f64, creators: &HashMap<String, String>, idf: &HashMap<String, f64>, tally: &mut Tally) -> Vec<String> {
     let mut contrib: Vec<(f64, &String)> =
         features.iter().filter_map(|(f, w)| profile.weights.get(f).map(|p| (p * w * kind_multiplier(f, dial), f))).filter(|(c, f)| *c > 0.02 && !matches!(f.as_bytes().first(), Some(b'e' | b'l' | b'n'))).collect();
     contrib.sort_by(|a, b| b.0.total_cmp(&a.0));
@@ -201,7 +219,9 @@ fn reasons(item_id: i64, media: Media, features: &[(String, f64)], profile: &Pro
     // specific genres and moods. A lone shared "dark tone" doesn't make a 1937 cartoon "because
     // you rated Fargo".
     // Per liked title: total resemblance, shared (creators, moods, genres), and how much you liked it.
-    let mut shared: HashMap<i64, (f64, [usize; 3], f64)> = HashMap::new();
+    for slot in tally.touched.drain(..) {
+        tally.slots[slot] = None;
+    }
     for (f, w) in features {
         let (kind, slot) = match f.as_bytes().first() {
             Some(b'c') => (3.0, 0),
@@ -213,17 +233,22 @@ fn reasons(item_id: i64, media: Media, features: &[(String, f64)], profile: &Pro
             continue; // Sharing something you don't care for is no reason.
         }
         let weight = kind * idf.get(f).copied().unwrap_or(1.0) * w;
-        for (strength, id) in ev.by_feature.get(f).into_iter().flatten() {
+        for (strength, id, at) in ev.by_feature.get(f).into_iter().flatten() {
             if *id == item_id {
                 continue;
             }
-            let e = shared.entry(*id).or_insert((0.0, [0; 3], *strength));
+            let e = tally.slots[*at].get_or_insert_with(|| {
+                tally.touched.push(*at);
+                (0.0, [0; 3], *strength)
+            });
             e.0 += weight;
             e.1[slot] += 1;
         }
     }
-    let mut picked: Vec<(i64, f64)> = shared
-        .into_iter()
+    let mut picked: Vec<(i64, f64)> = tally
+        .touched
+        .iter()
+        .filter_map(|at| tally.slots[*at].map(|t| (ev.ids[*at], t)))
         // Real resemblance: a shared creator, two shared moods, or a mood and a genre.
         .filter(|(id, (_, [c, t, g], _))| ev.phrase.contains_key(id) && (*c >= 1 || *t >= 2 || (*t >= 1 && *g >= 1)))
         .map(|(id, (total, _, strength))| {
@@ -323,6 +348,7 @@ pub fn score_all(db: &Db) -> Result<usize> {
     let today_date = chrono::NaiveDate::parse_from_str(&today, "%Y-%m-%d").ok();
 
     let idf = feature_idf(&conn)?;
+    let mut tally = Tally::new(&evidence);
     let tx = conn.unchecked_transaction()?;
     tx.execute("DELETE FROM scores", [])?;
     let mut count = 0;
@@ -366,7 +392,7 @@ pub fn score_all(db: &Db) -> Result<usize> {
                     .iter()
                     .filter_map(|c| c["name"].as_str().map(|n| (format!("c:{}", slug(n)), n.to_string())))
                     .collect();
-                reasons(*id, *media, feats, &profile, &evidence, settings.dial, &creators, &idf)
+                reasons(*id, *media, feats, &profile, &evidence, settings.dial, &creators, &idf, &mut tally)
             };
             let pct = if profile.is_empty() || feats.is_empty() { None } else { Some(match_pct(score, r)) };
             ins.execute(params![id, score, pct.unwrap_or(-1), serde_json::to_string(&why)?, now_ts])?;
@@ -392,7 +418,7 @@ pub fn score_item(db: &Db, item_id: i64) -> Result<(i64, Vec<String>)> {
     let score = adjust(similarity(&profile, &feats, settings.dial), item.media, &feats, item.rating, item.runtime);
     let pct = match_pct(score, profile.reference);
     let idf = feature_idf(&conn)?;
-    let why = reasons(item_id, item.media, &feats, &profile, &evidence, settings.dial, &creators, &idf);
+    let why = reasons(item_id, item.media, &feats, &profile, &evidence, settings.dial, &creators, &idf, &mut Tally::new(&evidence));
     conn.execute(
         "INSERT INTO scores (item_id, score, match_pct, why, computed_at) VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (item_id) DO UPDATE SET score = max(score, excluded.score), match_pct = max(match_pct, excluded.match_pct), why = excluded.why, computed_at = excluded.computed_at",

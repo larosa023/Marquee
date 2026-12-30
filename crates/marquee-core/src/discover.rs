@@ -155,10 +155,13 @@ fn crossover(ctx: &Ctx, rows: usize, used: &mut Used) -> Result<Vec<Value>> {
 pub fn moods(ctx: &Ctx, limit: usize) -> Result<Vec<Value>> {
     let rows: Vec<(String, i64, f64)> = {
         let conn = ctx.db.lock();
+        // The titles that count are worked out once, then each mood's tags are counted against
+        // them (the range lets the tag index be used; every mood tag starts with "t:").
         let mut stmt = conn.prepare(&format!(
-            "SELECT f.feature, count(*) AS n, COALESCE((SELECT weight FROM taste_profile p WHERE p.feature = f.feature), 0) AS w
-             FROM item_features f JOIN items i ON i.id = f.item_id LEFT JOIN scores s ON s.item_id = i.id
-             WHERE f.feature LIKE 't:%' AND f.feature NOT IN ('t:short', 't:anime') AND {VISIBLE} AND {NOT_DONE}
+            "WITH ok AS MATERIALIZED (SELECT i.id FROM items i JOIN scores s ON s.item_id = i.id WHERE {VISIBLE} AND {NOT_DONE})
+             SELECT f.feature, count(*) AS n, COALESCE((SELECT weight FROM taste_profile p WHERE p.feature = f.feature), 0) AS w
+             FROM item_features f JOIN ok ON ok.id = f.item_id
+             WHERE f.feature >= 't:' AND f.feature < 't;' AND f.feature LIKE 't:%' AND f.feature NOT IN ('t:short', 't:anime')
              GROUP BY f.feature HAVING n >= {MIN_MOOD}
              ORDER BY (w > 0) DESC, w DESC, n DESC LIMIT {limit}"
         ))?;
@@ -245,11 +248,16 @@ fn like(ctx: &Ctx, id: i64, limit: i64) -> Result<Vec<i64>> {
         let rows = stmt.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
         rows
     };
+    // Overlap is added up from the feature index alone, and only the titles that share enough
+    // are then looked up and ranked.
     let mut stmt = conn.prepare(&format!(
-        "SELECT f2.item_id, sum(f1.weight * f2.weight * CASE substr(f1.feature, 1, 2) WHEN 't:' THEN 1.0 WHEN 'c:' THEN 1.2 ELSE 0.5 END) AS overlap
-         FROM item_features f1 JOIN item_features f2 ON f2.feature = f1.feature JOIN items i ON i.id = f2.item_id LEFT JOIN scores s ON s.item_id = i.id
-         WHERE f1.item_id = ?1 AND f2.item_id != ?1 AND (f1.feature LIKE 't:%' OR f1.feature LIKE 'g:%' OR f1.feature LIKE 'c:%') AND {VISIBLE}
-         GROUP BY f2.item_id HAVING count(*) >= 2 ORDER BY overlap * (0.6 + COALESCE(max(s.score), 0)) DESC LIMIT ?2"
+        "SELECT o.item_id FROM (
+            SELECT f2.item_id AS item_id, sum(f1.weight * f2.weight * CASE substr(f1.feature, 1, 2) WHEN 't:' THEN 1.0 WHEN 'c:' THEN 1.2 ELSE 0.5 END) AS overlap
+            FROM item_features f1 JOIN item_features f2 ON f2.feature = f1.feature
+            WHERE f1.item_id = ?1 AND f2.item_id != ?1 AND (f1.feature LIKE 't:%' OR f1.feature LIKE 'g:%' OR f1.feature LIKE 'c:%')
+            GROUP BY f2.item_id HAVING count(*) >= 2
+         ) o JOIN items i ON i.id = o.item_id JOIN scores s ON s.item_id = i.id
+         WHERE {VISIBLE} ORDER BY o.overlap * (0.6 + COALESCE(s.score, 0)) DESC LIMIT ?2"
     ))?;
     for row in stmt.query_map(rusqlite::params![id, limit], |r| r.get::<_, i64>(0))? {
         let row = row?;

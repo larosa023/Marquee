@@ -19,16 +19,22 @@ pub(crate) const VISIBLE: &str = "i.media != 'artist' AND s.item_id IS NOT NULL"
 const NEAR_LOW: &str = "COALESCE(json_extract(i.data, '$.discount'), 0) > 0 AND json_extract(i.data, '$.low.cents') IS NOT NULL AND json_extract(i.data, '$.price.cents') <= json_extract(i.data, '$.low.cents') * 1.1";
 
 /// Anime (series and films): anything from MyAnimeList, or animated and Japanese (or tagged anime).
-/// Kept as a flag on each item by `mark_anime`, so the hubs can filter on it cheaply.
-const ANIME_RULE: &str = "(EXISTS (SELECT 1 FROM item_ids x WHERE x.item_id = items.id AND x.source = 'mal')
-    OR (EXISTS (SELECT 1 FROM item_features g WHERE g.item_id = items.id AND g.feature = 'g:animation')
-        AND (json_extract(items.data, '$.language') = 'ja' OR EXISTS (SELECT 1 FROM item_features l WHERE l.item_id = items.id AND l.feature = 'l:ja') OR EXISTS (SELECT 1 FROM item_features t WHERE t.item_id = items.id AND t.feature = 't:anime'))))";
+/// Kept as a flag on each item by `mark_anime`, so the hubs can filter on it cheaply. Written as
+/// the set of matching ids, found from the MyAnimeList ids and the animation tag's index.
+const ANIME_IDS: &str = "SELECT x.item_id FROM item_ids x WHERE x.source = 'mal'
+    UNION
+    SELECT g.item_id FROM item_features g JOIN items a ON a.id = g.item_id WHERE g.feature = 'g:animation'
+        AND (json_extract(a.data, '$.language') = 'ja' OR EXISTS (SELECT 1 FROM item_features l WHERE l.item_id = g.item_id AND l.feature = 'l:ja') OR EXISTS (SELECT 1 FROM item_features t WHERE t.item_id = g.item_id AND t.feature = 't:anime'))";
 pub const IS_ANIME: &str = "json_extract(i.data, '$.anime') = 1";
 
 /// Refreshes every show's and film's anime flag. Only rows whose flag changes are written.
 pub fn mark_anime(conn: &rusqlite::Connection) -> Result<usize> {
     Ok(conn.execute(
-        &format!("UPDATE items SET data = json_set(data, '$.anime', json(CASE WHEN {ANIME_RULE} THEN 'true' ELSE 'false' END)) WHERE media IN ('tv', 'movie') AND COALESCE(json_extract(data, '$.anime'), -1) != (CASE WHEN {ANIME_RULE} THEN 1 ELSE 0 END)"),
+        &format!(
+            "WITH anime(id) AS MATERIALIZED ({ANIME_IDS})
+             UPDATE items SET data = json_set(data, '$.anime', json(CASE WHEN id IN (SELECT id FROM anime) THEN 'true' ELSE 'false' END))
+             WHERE media IN ('tv', 'movie') AND COALESCE(json_extract(data, '$.anime'), -1) != (id IN (SELECT id FROM anime))"
+        ),
         [],
     )?)
 }
@@ -166,11 +172,41 @@ pub(crate) fn order_by(sort: &str) -> &'static str {
     }
 }
 
+/// The FROM clause for a card query. A feed of scored titles joins the scores as an inner join,
+/// which lets SQLite walk the scores index from the best match down and stop once it has enough
+/// (or start from the release date index for a narrow date range), instead of checking every
+/// title and sorting them all. Same rows, same order.
+pub(crate) fn card_from(where_sql: &str) -> &'static str {
+    if where_sql.starts_with(VISIBLE) {
+        "items i JOIN scores s ON s.item_id = i.id"
+    } else {
+        CARD_FROM
+    }
+}
+
+/// Cards matching `where_sql`, in `order`. The matching ids are found first and the card columns
+/// (ratings, list membership, the JSON blob) are read only for the page that's returned, not for
+/// every candidate the sort looks at.
 pub(crate) fn query_cards(ctx: &Ctx, where_sql: &str, args: &[Sql], order: &str, limit: i64, offset: i64) -> Result<Vec<Card>> {
     let conn = ctx.db.lock();
-    let sql = format!("SELECT {CARD_COLS} FROM {CARD_FROM} WHERE {where_sql} ORDER BY {order} LIMIT {limit} OFFSET {offset}");
+    let from = card_from(where_sql);
+    let sql = format!("SELECT i.id FROM {from} WHERE {where_sql} ORDER BY {order} LIMIT {limit} OFFSET {offset}");
+    let ids: Vec<i64> = {
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |r| r.get(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        rows
+    };
+    store::cards_by_ids(&conn, &ids)
+}
+
+/// Like `query_cards`, but only each match's id, score and medium: for pools that are ranked
+/// and diversified before a page of them is shown.
+pub(crate) fn query_pool(ctx: &Ctx, where_sql: &str, args: &[Sql], order: &str, limit: i64) -> Result<Vec<(i64, f64, String)>> {
+    let conn = ctx.db.lock();
+    let from = card_from(where_sql);
+    let sql = format!("SELECT i.id, COALESCE(s.score, 0), i.media FROM {from} WHERE {where_sql} ORDER BY {order} LIMIT {limit}");
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), store::card_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(args.iter()), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(rows)
 }
 
@@ -346,11 +382,21 @@ pub fn for_you(ctx: &Ctx, f: &Filters, offset: usize, limit: usize) -> Result<Va
     let mut f = f.clone();
     f.hide_done = true;
     let (w, args) = where_clause(ctx, &f);
-    // Rank a generous pool, diversify it once, then page through that order.
-    let pool = query_cards(ctx, &w, &args, order_by("match"), 600, 0)?;
+    // Rank a generous pool, diversify it, then page through that order. Diversifying picks one
+    // title at a time, so only as far as this page is needed, and only the page is read as cards.
+    let pool = query_pool(ctx, &w, &args, order_by("match"), 600)?;
     let total = pool.len();
-    let ordered = if f.sort.is_empty() || f.sort == "match" { spread(ctx, pool, 600, diversity(ctx))? } else { query_cards(ctx, &w, &args, order_by(&f.sort), 600, 0)? };
-    let page: Vec<Card> = ordered.into_iter().skip(offset).take(limit).collect();
+    let ordered: Vec<i64> = if (f.sort.is_empty() || f.sort == "match") && pool.len() > 2 {
+        let lambda = diversity(ctx);
+        let conn = ctx.db.lock();
+        score::diversify(score::candidates(&conn, &pool)?, lambda, offset + limit)
+    } else if f.sort.is_empty() || f.sort == "match" {
+        pool.iter().map(|(id, ..)| *id).collect()
+    } else {
+        query_pool(ctx, &w, &args, order_by(&f.sort), 600)?.into_iter().map(|(id, ..)| id).collect()
+    };
+    let ids: Vec<i64> = ordered.into_iter().skip(offset).take(limit).collect();
+    let page = store::cards_by_ids(&ctx.db.lock(), &ids)?;
     let next = if offset + page.len() < total { Some(offset + page.len()) } else { None };
     Ok(json!({ "cards": page, "next": next, "total": total }))
 }
@@ -648,10 +694,14 @@ fn similar_everywhere(ctx: &Ctx, item: &Item) -> Result<Value> {
     let conn = ctx.db.lock();
     let same = cards(&conn, "JOIN item_similar sim ON sim.similar_id = i.id WHERE sim.item_id = ?1 AND i.media != 'artist' LIMIT 14", &[&item.id])?;
     let mut stmt = conn.prepare(
-        "SELECT f2.item_id, i.media, sum(f1.weight * f2.weight * CASE WHEN f1.feature LIKE 't:%' THEN 1.0 ELSE 0.5 END) AS overlap, count(*) AS shared
-         FROM item_features f1 JOIN item_features f2 ON f2.feature = f1.feature JOIN items i ON i.id = f2.item_id
-         WHERE f1.item_id = ?1 AND f2.item_id != ?1 AND (f1.feature LIKE 't:%' OR f1.feature LIKE 'g:%') AND i.media != 'artist'
-         GROUP BY f2.item_id HAVING shared >= 2 OR overlap >= 0.9 ORDER BY overlap DESC LIMIT 400",
+        // Added up from the feature index alone; only the closest titles are then looked up.
+        "SELECT o.item_id, i.media, o.overlap FROM (
+            SELECT f2.item_id AS item_id, sum(f1.weight * f2.weight * CASE WHEN f1.feature LIKE 't:%' THEN 1.0 ELSE 0.5 END) AS overlap, count(*) AS shared
+            FROM item_features f1 JOIN item_features f2 ON f2.feature = f1.feature
+            WHERE f1.item_id = ?1 AND f2.item_id != ?1 AND (f1.feature LIKE 't:%' OR f1.feature LIKE 'g:%')
+            GROUP BY f2.item_id HAVING shared >= 2 OR overlap >= 0.9
+         ) o JOIN items i ON i.id = o.item_id
+         WHERE i.media != 'artist' ORDER BY o.overlap DESC LIMIT 400",
     )?;
     let rows: Vec<(i64, String, f64)> = stmt.query_map([item.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<rusqlite::Result<_>>()?;
     let mut groups = serde_json::Map::new();

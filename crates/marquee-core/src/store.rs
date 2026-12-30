@@ -9,6 +9,7 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Row};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
+use std::collections::HashMap;
 
 // ------------------------------------------------------------------ settings
 
@@ -331,16 +332,29 @@ pub fn card(conn: &Connection, id: i64) -> Result<Option<Card>> {
     Ok(cards(conn, "WHERE i.id = ?1", &[&id])?.into_iter().next())
 }
 
+/// Cards for `ids`, in the order given (ids that don't exist are skipped, repeats come once).
 pub fn cards_by_ids(conn: &Connection, ids: &[i64]) -> Result<Vec<Card>> {
     if ids.is_empty() {
         return Ok(vec![]);
     }
-    let marks = vec!["?"; ids.len()].join(",");
-    let sql = format!("SELECT {CARD_COLS} FROM {CARD_FROM} WHERE i.id IN ({marks})");
-    let mut stmt = conn.prepare(&sql)?;
-    let mut found: Vec<Card> = stmt.query_map(params_from_iter(ids.iter()), card_from_row)?.collect::<rusqlite::Result<_>>()?;
-    found.sort_by_key(|c| ids.iter().position(|i| *i == c.id).unwrap_or(usize::MAX));
-    Ok(found)
+    let mut found: HashMap<i64, Card> = HashMap::with_capacity(ids.len());
+    // Well under SQLite's limit on parameters per statement.
+    for chunk in ids.chunks(500) {
+        let marks = vec!["?"; chunk.len()].join(",");
+        let sql = format!("SELECT {CARD_COLS} FROM {CARD_FROM} WHERE i.id IN ({marks})");
+        let mut stmt = conn.prepare(&sql)?;
+        for card in stmt.query_map(params_from_iter(chunk.iter()), card_from_row)? {
+            let card = card?;
+            found.insert(card.id, card);
+        }
+    }
+    let mut out = Vec::with_capacity(found.len());
+    for id in ids {
+        if let Some(card) = found.remove(id) {
+            out.push(card);
+        }
+    }
+    Ok(out)
 }
 
 // -------------------------------------------------------------------- events

@@ -47,6 +47,7 @@ impl Db {
         conn.pragma_update(None, "cache_size", -16_000).ok();
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         migrate(&mut conn)?;
+        tune(&conn);
         Ok(Self { conn: Arc::new(Mutex::new(conn)), path })
     }
 
@@ -73,6 +74,29 @@ impl Db {
     pub fn checkpoint(&self) -> Result<()> {
         self.lock().execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")?;
         Ok(())
+    }
+}
+
+/// Query-speed upkeep that changes no data: an index for date-range feeds (Out This Week, the
+/// calendar, Just out), the feature index widened to carry each weight (so "titles like this"
+/// and mood counts read the index alone), and the table statistics SQLite uses to pick the
+/// fastest plan. None of it is a schema change, so an older version still opens the database
+/// after a rollback. Failures only cost speed.
+pub fn tune(conn: &Connection) {
+    let indexes = "CREATE INDEX IF NOT EXISTS items_release ON items (release_date);
+        CREATE INDEX IF NOT EXISTS item_features_feature_weight ON item_features (feature, weight);
+        DROP INDEX IF EXISTS item_features_feature;";
+    if let Err(e) = conn.execute_batch(indexes) {
+        tracing::debug!("couldn't update the indexes: {e}");
+    }
+    optimize(conn);
+}
+
+/// Refreshes the planner's statistics where they are missing or well out of date (a full pass
+/// takes about 30 ms on a 20,000-title library, and nothing when they're current).
+pub fn optimize(conn: &Connection) {
+    if let Err(e) = conn.execute_batch("PRAGMA optimize = 0x10002;") {
+        tracing::debug!("couldn't refresh query statistics: {e}");
     }
 }
 

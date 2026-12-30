@@ -2,6 +2,17 @@
 
 All notable changes to Marquee are listed here. Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.7.4
+
+### Faster, with nothing changed on screen
+Screens show the same titles, ranked the same way. Measured with a 20,000-title library:
+- **Discover opens over three times faster** (about 850 ms of work down to 250 ms), and its mood tiles are ready about ten times sooner.
+- **For You loads seven times faster** (about 125 ms down to 18 ms), and loading more is lighter too.
+- **Quick Rate is three times faster**, and the start-up check Marquee runs before the first screen takes half the time.
+- **Re-scoring after you rate something uses about 13% less CPU.**
+- **Less to load at start-up:** the update dialog's code is only fetched the first time it opens.
+- The first launch after updating spends a moment (about a quarter of a second on a large library) building a faster index. Rolling back to 0.7.3 still works.
+
 ## 0.7.3
 
 ### Pick for me
